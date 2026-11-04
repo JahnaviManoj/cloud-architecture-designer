@@ -1,33 +1,25 @@
 // Stage 3 panel checks in a real browser: searchable outline, selection with
 // evidence, view controls through the same handlers as Copilot, agent-side
 // changes appearing without a reload, keyboard use and the refresh prompt.
-// The canvas instance runs in this test process; agent actions go through the
+// Canvas instances run in the test harness; agent actions go through the
 // registered action handlers, exactly as Copilot calls them.
 
 import { test, expect } from "@playwright/test";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { createCanvasOptions } from "../../.github/extensions/helm-architecture/lib/canvas.mjs";
+import { openCanvas } from "./harness-client.mjs";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PANEL_WIDTH = 420;
 const SVC = "k8s/core/Service/namespaced/shop/checkout";
 
-let canvas;
-let nextId = 1;
-test.beforeAll(() => {
-    canvas = createCanvasOptions();
-});
-test.afterAll(() => canvas.closeAll());
+const opened = [];
+test.afterAll(() => Promise.all(opened.splice(0).map((c) => c.close())));
 
 /** Opens an instance, submits prod through the registered action and returns an agent-side caller. */
 async function openProd() {
-    const ctx = { instanceId: `panel-${nextId++}`, session: { workingDirectory: ROOT } };
-    const { url } = await canvas.options.open(ctx);
-    const agent = (name, input) => canvas.options.actions.find((a) => a.name === name).handler({ ...ctx, input });
-    const res = await agent("submit_manifests", { contractPath: "test/fixtures/rendered/prod/contract.json" });
+    const canvas = await openCanvas();
+    opened.push(canvas);
+    const res = await canvas.submit("test/fixtures/rendered/prod/contract.json");
     expect(res.ok, JSON.stringify(res)).toBe(true);
-    return { url, agent, renderId: res.renderId };
+    return { url: canvas.url, agent: canvas.agent, renderId: res.renderId };
 }
 
 async function load(page, url) {

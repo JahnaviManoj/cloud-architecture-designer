@@ -1,0 +1,39 @@
+# Installing the Helm Architecture canvas
+
+The Helm Architecture canvas draws Kubernetes manifests as an inspectable architecture diagram inside VS Code's Copilot chat. It is a repository-scoped Copilot extension: it lives in your repository under `.github/extensions/helm-architecture/`.
+
+## Requirements
+
+| For | You need |
+| --- | --- |
+| The extension | VS Code desktop with Copilot, and the setting `chat.canvases.enabled` turned on. Tested with VS Code 1.144.1 and its bundled Copilot SDK. The extension runs on the Node.js that the Copilot host provides (tested with v24.22.1). It needs **no** Helm, Python, Graphviz or network access: the renderer (Viz.js, Graphviz compiled to WebAssembly) and the YAML parser are included. |
+| Rendering charts | **Helm**, but only on the agent's side: Copilot runs `helm template` in your terminal. Tested with Helm v4.3.1. |
+
+## Install
+
+1. Unzip the release archive at the root of your repository. It contains only `.github/extensions/helm-architecture/`, which holds this file, the code, the panel, the icons and the pinned dependencies. Nothing needs to be installed with npm.
+2. Optional, but recommended: check the files against the published list. Every file's SHA-256 is in `helm-architecture-<version>.files.json`, published next to the archive.
+3. Add the agent workflow to your repository's Copilot instructions. Copy the contents of [AGENT-INSTRUCTIONS.md](AGENT-INSTRUCTIONS.md) into `.github/copilot-instructions.md`, creating the file if you don't have one. Then add your own chart's release, chart path, namespace and values files under "Charts in this repository".
+4. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there, and the canvas writes its temporary report files there.
+5. If you want published diagrams in your docs, create `docs/architecture.md` with one marker pair per release and profile:
+   ```markdown
+   <!-- helm-architecture:<release>-<profile>:start -->
+   <!-- helm-architecture:<release>-<profile>:end -->
+   ```
+   Also add `docs/diagrams/** -text` to `.gitattributes`, so published images keep their exact bytes and SHA-256.
+6. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Helm Architecture** canvas.
+
+## Use
+
+Ask Copilot, for example: *Render the checkout chart with prod values and submit it to the Helm Architecture canvas.* Then:
+
+- *Why does the checkout Service connect to the Deployment?* (`inspect_graph`)
+- *Hide Secrets and lay it out left to right.* (`set_view`)
+- *Compare staging and prod.* (`compare_snapshots`)
+- *Publish the diagram and update the docs.* (`publish_diagram`)
+
+The panel offers the same inspection, view, compare and publish controls. The diagram shows declared, client-rendered configuration, not the state of a cluster.
+
+## Uninstall
+
+Delete `.github/extensions/helm-architecture/` and reload the VS Code window.

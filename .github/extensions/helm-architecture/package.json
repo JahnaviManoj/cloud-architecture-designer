@@ -1,6 +1,6 @@
 {
   "name": "helm-architecture",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Render-only Copilot canvas for agent-rendered Kubernetes manifests.",

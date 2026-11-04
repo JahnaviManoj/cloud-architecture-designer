@@ -456,8 +456,9 @@ test("the committed docs/architecture.md has one checkout-prod marker pair that 
     assert.equal(lines.filter((l) => l === end).length, 1);
     assert.ok(lines.indexOf(start) < lines.indexOf(end));
 
+    // Whatever the section holds now (placeholder or a published embed), a different snippet replaces it.
     const ws = workspace({ docs: readFileSync(join(ROOT, "docs", "architecture.md")) });
-    const res = await updateDocsSection(ws, PROD, "![Checkout prod architecture](./diagrams/checkout-prod.svg)");
+    const res = await updateDocsSection(ws, PROD, "![Test only](./diagrams/test-only.svg)");
     assert.equal(res.docsStatus, "updated");
 });
 

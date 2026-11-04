@@ -294,7 +294,7 @@ Run 1–5 in a PowerShell terminal at the repository root. Run 6–10 in VS Code
 
 ## Stage 4: Compare snapshots and publish
 
-**Status: in progress.** Automated checks pass. Your checks 1–5 and the VS Code exit test (6–11) are pending.
+**Status: passed (2026-11-04).** Automated checks pass, and your checks 1–5 and the VS Code exit test (6–11) passed.
 
 Decisions (2026-11-04):
 - **1a.** The chart-fix exercise runs on a temporary git branch, and the edit is discarded afterwards, so the committed broken-selector fixture stays intact.
@@ -305,9 +305,9 @@ Decisions (2026-11-04):
 | `compare_snapshots` over submitted IDs, resource identities, typed edges and allowlisted attributes; 10-snapshot retention and eviction; active view preserved | Done. `lib/compare.mjs`. Compared fields: identity, Helm hooks, declared replicas, Service ports, relationships and their evidence. |
 | `publish_diagram` for a ready revision; default and explicit paths; publication after the inputs are deleted; image path and Markdown snippet; workspace-bound paths; atomic replacement | Done. `lib/publish.mjs`: write to a temporary file, flush, re-check the revision, rename. Writers to one path take turns across instances. |
 | On request, update one uniquely marked section; recheck before writing; return the snippet when markers are missing, ambiguous or concurrently changed | Done. `docsStatus` is one of `not_requested`, `updated`, `unchanged`, `missing_or_ambiguous`, `conflict`, `write_failed`. The update keeps the file's newline style and BOM. |
-| Agent-side chart-fix workflow: repository tools, lint, Helm render, fresh submission of the same profile | Instructions in `.github/copilot-instructions.md` ("Fix a chart"). Pending: your exit test steps 8–9. |
+| Agent-side chart-fix workflow: repository tools, lint, Helm render, fresh submission of the same profile | Done. Instructions in `.github/copilot-instructions.md` ("Fix a chart"). Exercised in your exit test steps 8–9 on branch `selector-fix-demo`; the edit was then discarded. |
 | `proof_render` removed now that all five actions are registered | Done. The stage 0 tests now use `submit_manifests`. |
-| **Exit test** | Pending: your checks 6–11 in VS Code desktop. |
+| **Exit test** | Passed: your checks 6–11 in VS Code desktop (2026-11-04). |
 
 ### Versions
 
@@ -357,9 +357,95 @@ Run 1–5 in a PowerShell terminal at the repository root. **Commit stage 4 befo
 | 6 | Commit stage 4. In VS Code press Ctrl+Shift+P → **Developer: Reload Window**, so the extension reloads. Open a new local Copilot chat and the Helm Architecture canvas. | The panel subtitle reads "Stage 4 build · compare and publish" |
 | 7 | Ask: *Render the checkout chart in test/fixtures/source with staging values and then with prod values, submit both to the Helm Architecture canvas, and compare them.* | Copilot calls `compare_snapshots` with the two render IDs and reports 3 changes: one Ingress added, one relationship (Ingress routes to Service) added, Deployment replicas 1 → 3. The panel's Compare section shows the same |
 | 8 | In the VS Code terminal: `git switch -c selector-fix-demo`. Ask: *Render prod again with variants/broken-selector.yaml applied after the prod values, submit it, and explain why the Service has no Pods.* | The panel shows 5 resources and 2 relationships. Copilot cites `app=checkout-wrong` at `/spec/selector/app` against the pod label `app=checkout` at `/spec/template/metadata/labels/app` |
-| 9 | Ask: *Fix it.* Approve the edit and commands. Then run `git diff`. | Copilot changes the selector in `test/fixtures/source/variants/broken-selector.yaml`, runs `helm lint`, re-renders with the same values into a new directory, submits, and compares before and after: one `selects Pods` relationship added and no unmatched-selector diagnostic left. `git diff` shows only that file. Then discard it: `git restore test/fixtures/source/variants/broken-selector.yaml; git switch master; git branch -D selector-fix-demo` |
+| 9 | Ask: *Fix it.* Approve the edit and commands. Then run `git diff`. | Copilot changes the selector in `test/fixtures/source/variants/broken-selector.yaml`, runs `helm lint`, re-renders with the same values into a new directory, submits, and compares before and after: one `selects Pods` relationship added and no unmatched-selector diagnostic left. `git diff` shows only that file. Then discard it: `git restore test/fixtures/source/variants/broken-selector.yaml; git switch main; git branch -d selector-fix-demo` (the default branch is `main`; an earlier version of this step said `master`, which does not exist) |
 | 10 | Ask: *Render prod again, submit it, then publish the diagram and update the docs.* | `docsStatus` is `updated`. The panel's Publish section shows `docs/diagrams/checkout-prod.svg` and a SHA-256 equal to `(Get-FileHash docs\diagrams\checkout-prod.svg).Hash.ToLower()`. With the default view that is `69f7b52d…6cfa10` |
 | 11 | Ask: *Publish it again with the docs update.* Then run `git diff docs/architecture.md` and `(Select-String -Path docs\architecture.md -SimpleMatch '![Checkout prod architecture]').Count`. | `docsStatus` is `unchanged`. The diff shows only the line between the markers replaced by the embed, and the count is `1`. You can commit `docs/` afterwards as the published diagram |
+
+| Date | Steps passed | Notes |
+| --- | --- | --- |
+| 2026-11-04 | 1–11 | Run on Windows: steps 1–5 in PowerShell and Edge, steps 6–11 in VS Code desktop with a live Copilot session. Step 9's cleanup first failed because the instructions named `master`; this repository's branch is `main`. The fix had already been discarded by `git restore`; `git switch main` and `git branch -d selector-fix-demo` completed it, and the instructions were corrected. Afterwards, on `main`: `docs/diagrams/checkout-prod.svg` has SHA-256 `69f7b52d8b154394c1e11f9c49485c2475a9c640469fa5d8af2fa64a3d6cfa10` (`-text` in Git). `docs/architecture.md` has one embed, and its diff is the single line between the `checkout-prod` markers. |
+
+## Stage 5: Test the package and release
+
+**Status: in progress.** Automated checks pass. Your checks 1–5, the CI run (6) and the clean-install exit test in VS Code (7–12) are pending. The release is not marked ready until they pass.
+
+Decisions (2026-11-04):
+- **1a.** Playwright runs its own pinned Chromium and WebKit builds; the Edge channel and its screenshots were removed.
+- **2a.** A GitHub Actions workflow runs the unit, fixture, visual and package jobs.
+- **3a.** The release archive includes the pinned dependencies, so it works offline with no `npm` step.
+
+| Checklist item | Status |
+| --- | --- |
+| Pin extension dependencies; document installation and test commands; Helm only for agent-side rendering; test the installed extension with no Helm on its PATH | Done. Exact pins and integrity checked by `npm run package` and `stage5.test.mjs`. README "Two separate setups"; `INSTALL.md` ships in the package. `package:verify` runs the unpacked extension with an empty PATH. |
+| Package the entry, discovery metadata, local panel assets and fixed render worker; verify discovery from a clean install | Done (automated): `npm run package`, `npm run package:verify`. Pending: VS Code discovery from a clean folder (steps 7–8). |
+| Documented commands for unit and contract tests, Playwright and packaging, run against the release fixture; Chromium and WebKit with failure traces kept | Done locally. Pending: CI (step 6). |
+| Overlapping renders, two instances, recovery from failure, path escapes and the secret sentinel | Done: `reliability.spec.mjs` in both browsers, plus `stage3` and `stage4` unit tests and `package:verify`. |
+| **Exit test** | Pending: your steps 7–12. |
+
+### Release 1.0.0
+
+| Item | Value |
+| --- | --- |
+| Archive | `dist/helm-architecture-1.0.0.zip`: 2,292,695 bytes, 308 files, 6,026,010 bytes unpacked |
+| Archive SHA-256 (Windows build, this checkout) | `adae43da1daa7f801a54f176689a9acaad37dc5f44f0840988abc81a52443e7b`. Two builds gave the same bytes. |
+| File list | `dist/helm-architecture-1.0.0.files.json` (a SHA-256 per file) |
+| Bundled dependencies | `@viz-js/viz` 3.31.0 (MIT), `yaml` 2.9.1 (ISC); icons Apache-2.0 (kubernetes/community `a222663`) |
+| Not shipped | `node_modules/.bin` (platform-specific npm shims); development files are refused |
+
+### Versions
+
+| Component | Version | Source |
+| --- | --- | --- |
+| `@playwright/test` | 1.64.1 | root `package-lock.json` |
+| Chromium (Playwright build 1248) | 156.0.8078.4 | `browser.version()` |
+| WebKit (Playwright build 2370) | 27.2 | `browser.version()` |
+| Node.js for development and tests | v24.13.0 | `node --version` |
+| CI | `ubuntu-latest` and `windows-latest`, Node.js 24, Helm v4.3.1 (`azure/setup-helm@v4`) | `.github/workflows/ci.yml` |
+
+### Automated results (2026-11-04)
+
+| Gate | Command | Expected | Actual |
+| --- | --- | --- | --- |
+| All unit and contract tests, Helm unreachable | `npm run test:no-helm` | All pass | 105 of 105 (stage 5 adds 5) |
+| Archive format | `stage5.test.mjs` | Round trip; deterministic regardless of input order; unsafe names refused when writing and when reading a crafted archive; corruption, truncation and case-duplicate names detected | Passed |
+| Release invariants | `stage5.test.mjs` | Exact pins with `sha512` integrity, versions agree, no dev dependencies or test files in the extension, generic shipped instructions, entry imports only the SDK and the canvas | Passed |
+| Package | `npm run package` (twice) | Same SHA-256 both times | `adae43da…` both times |
+| Clean install | `npm run package:verify` | Every file matches the list and the sources. Then, in an empty folder with PATH empty and the network blocked:<br>- the renderer and parser resolve inside the unpacked folder; 5 actions are registered<br>- staging gives 4/2 and prod 5/3, with the evidence pointers<br>- the view change reaches revision 3 with 1/1 hidden; a stale revision is refused<br>- compare finds 3 changes<br>- publish writes the exact bytes; docs `updated`, then `unchanged`, with one embed<br>- a path escape is refused; no sentinel appears<br>- close stops the server and workers; reopen is empty; no network attempt | 27 of 27 |
+| Stale package | Edited `INSTALL.md` after packaging | `package:verify` refuses | Refused: "the package is older than the sources" |
+| Browsers | `npm run test:visual` | 20 tests in each of Chromium and WebKit, through the `scripts/harness.mjs` webServer | 40 of 40 |
+| Recovery and isolation | `reliability.spec.mjs` | Overlapping submits: the older is `SUPERSEDED`, the newer fails. Instance A keeps its revision 1 image labelled as older, with publish and view changes blocked; instance B is unaffected. A recovers to revision 2, and only revision 2 publishes. A path escape is shown. No sentinel in either page or state. Closing A disconnects its panel while B keeps working | Passed in both browsers |
+| Earlier gates | `npm run proof:offline`, `npm run fixtures:check` | Pass; 11 matches | Passed; 11 matches |
+
+### Visual review (mine, 2026-11-04)
+
+The new Chromium and WebKit references (26 images) match the reviewed Edge ones in layout. WebKit draws the select boxes in its own native style, which is why each browser keeps separate references. Neither shows clipping or horizontal scroll at 420 px, in light or dark.
+
+### Findings
+
+- **Network guard and loopback.** Binding the panel server to `127.0.0.1` resolves that literal through `dns.lookup`. The guard used by `proof:offline` and `package:verify` now lets loopback IP literals through and still blocks every other lookup and every outgoing connection.
+- **Line endings and the archive.** `.gitattributes` pins LF for `.github/extensions/helm-architecture/**`, so a checkout on any OS packages the same bytes. The archive SHA-256 also depends on the zlib in Node.js; the per-file SHA-256 list is the platform-independent identity.
+- **Stage 2's Markdown preview file** is now written per browser, as `test-results/stage2/<browser>/preview.md`.
+- **Linux screenshots** cannot be produced on this machine. CI skips the comparison, with a warning, until you commit the reviewed `linux-screenshots` artifact (step 6).
+- **Copilot app.** Only VS Code desktop is tested. The specification asks for a separate Copilot app smoke test before claiming compatibility with that host, so none is claimed.
+
+### Exit test: your checks
+
+Run 1–5 in PowerShell at the repository root.
+
+| # | Command or step | Expected |
+| --- | --- | --- |
+| 1 | `npm run test:no-helm` | `pass 105`, `fail 0` |
+| 2 | `npm run test:visual:install`, then `npm run test:visual` | `40 passed` (20 tests each in `[chromium]` and `[webkit]`) |
+| 3 | `npm run package`, then run it again | Both print the same `SHA-256` |
+| 4 | `npm run package:verify` | `27 passed, 0 failed` |
+| 5 | Open `dist\helm-architecture-1.0.0.files.json` | `"version": "1.0.0"`, 308 entries under `files`, every path starting with `.github/extensions/helm-architecture/` |
+| 6 | Commit and push. On GitHub, open **Actions** → **ci** and check the run. Then click **Run workflow** with **update-screenshots** ticked; download the `linux-screenshots` artifact, look at the images, copy them into `test/visual/screenshots/`, commit and push again. | First push: `unit` (2), `fixtures`, `visual` (with a warning that screenshots were skipped) and `package` (2) all green. After the Linux screenshots are committed, `visual` compares them and stays green |
+| 7 | `npm run package:workspace -- D:\hc-clean` | "Clean workspace ready: D:\hc-clean" |
+| 8 | In VS Code: **File → Open Folder…** → `D:\hc-clean` (a new window). Open a new local Copilot chat and ask: *Open the Helm Architecture canvas.* | The canvas opens; its subtitle says **Version 1.0.0**; Environment → Workspace root is `D:\hc-clean` |
+| 9 | Ask: *Render the checkout chart with prod values and submit it to the Helm Architecture canvas.* | Revision 1, 5 resources and 3 relationships; Snapshot → Manifest SHA-256 `33ca12bcbfd6765a7cc50c0a5b77a8ef810cc4d23c08ba1aae1c5e6d642136cb` |
+| 10 | Ask: *Why does the checkout Service connect to the Deployment?* Then: *Hide Secrets and lay the diagram out left to right.* | The answer cites `app=checkout` at `/spec/selector/app` and `/spec/template/metadata/labels/app`. Revision 2, "1 resources and 1 relationships hidden", left to right |
+| 11 | Ask: *Publish the diagram and update the docs.* | `docsStatus` `updated`; `D:\hc-clean\docs\diagrams\checkout-prod.svg` exists, and its `(Get-FileHash …).Hash.ToLower()` equals the SHA-256 shown in the panel's Publish section |
+| 12 | Close the canvas tab, then ask: *Open the Helm Architecture canvas.* Note **Help → About** (VS Code version) and the panel's Environment section (Node.js, Copilot SDK path). | A new panel at revision 0 on a different server port. Tell me the versions so I can record them |
 
 | Date | Steps passed | Notes |
 | --- | --- | --- |

@@ -4,42 +4,29 @@
 
 import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { createCanvasOptions } from "../../.github/extensions/helm-architecture/lib/canvas.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { openCanvas, removeTempWorkspaces, tempWorkspace } from "./harness-client.mjs";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PANEL_WIDTH = 420;
 const START = "<!-- helm-architecture:checkout-prod:start -->";
 const END = "<!-- helm-architecture:checkout-prod:end -->";
 
-let canvas;
-const temps = [];
-let nextId = 1;
-test.beforeAll(() => {
-    canvas = createCanvasOptions();
-});
+const opened = [];
 test.afterAll(async () => {
-    await canvas.closeAll();
-    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+    await Promise.all(opened.splice(0).map((c) => c.close()));
+    removeTempWorkspaces();
 });
 
 /** Temporary workspace with r/<case>/ fixtures and a docs page; submits staging then prod. */
 async function openStagingThenProd() {
-    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-pw4-")));
-    temps.push(ws);
-    cpSync(join(ROOT, "test", "fixtures", "rendered"), join(ws, "r"), { recursive: true });
-    mkdirSync(join(ws, "docs"));
-    writeFileSync(join(ws, "docs", "architecture.md"), `# Docs\n\nBefore.\n\n${START}\n_Not published yet._\n${END}\n\nAfter.\n`);
-    const ctx = { instanceId: `pw4-${nextId++}`, session: { workingDirectory: ws } };
-    const { url } = await canvas.options.open(ctx);
-    const agent = (name, input) => canvas.options.actions.find((a) => a.name === name).handler({ ...ctx, input });
-    const staging = await agent("submit_manifests", { contractPath: "r/staging/contract.json" });
-    const prod = await agent("submit_manifests", { contractPath: "r/prod/contract.json" });
+    const ws = tempWorkspace({ "docs/architecture.md": `# Docs\n\nBefore.\n\n${START}\n_Not published yet._\n${END}\n\nAfter.\n` });
+    const canvas = await openCanvas({ workspace: ws });
+    opened.push(canvas);
+    const staging = await canvas.submit("r/staging/contract.json");
+    const prod = await canvas.submit("r/prod/contract.json");
     expect(prod.ok).toBe(true);
-    return { ws, url, agent, staging, prod };
+    return { ws, url: canvas.url, agent: canvas.agent, staging, prod };
 }
 
 async function load(page, url, revision = 2) {
@@ -100,10 +87,9 @@ test("Publish writes the shown image and updates the marked docs section", async
 });
 
 test("Publish is disabled while the last submission has failed", async ({ page }) => {
-    const { ws, url, agent } = await openStagingThenProd();
-    cpSync(join(ROOT, "test", "fixtures", "variants", "malformed"), join(ws, "r", "malformed"), { recursive: true });
+    const { url, agent } = await openStagingThenProd();
     await load(page, url);
-    await agent("submit_manifests", { contractPath: "r/malformed/contract.json" });
+    await agent("submit_manifests", { contractPath: "v/malformed/contract.json" });
     await expect(page.locator("#status")).toContainText("The last request failed.");
     await expect(page.locator("#publish-run")).toBeDisabled();
     await expect(page.locator("#publish-message")).toHaveText("Publishing is possible once a submission is ready.");

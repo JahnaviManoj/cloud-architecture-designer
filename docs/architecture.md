@@ -21,7 +21,7 @@ The diagram below shows declared, client-rendered configuration (`helm template`
 ## Prod diagram
 
 <!-- helm-architecture:checkout-prod:start -->
-_Not published yet. Ask Copilot to publish the prod diagram with the docs update, or use the Publish section of the canvas._
+![Checkout prod architecture](./diagrams/checkout-prod.svg)
 <!-- helm-architecture:checkout-prod:end -->
 
 The lines between the two `helm-architecture:checkout-prod` markers are replaced by `publish_diagram` when it is called with `updateDocs: true`. Everything else on this page is left byte for byte as it is. The image lives in `docs/diagrams/checkout-prod.svg`.

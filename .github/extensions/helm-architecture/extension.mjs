@@ -1,6 +1,6 @@
 // Extension: helm-architecture
 // Render-only Copilot canvas for agent-rendered Kubernetes manifests.
-// See Helm-Canvas-Specification-v2.md. Current build: stage 4 (compare and publish).
+// See Helm-Canvas-Specification-v2.md. Release 1.0.0.
 //
 // stdout carries the JSON-RPC connection to Copilot: never write to it.
 
