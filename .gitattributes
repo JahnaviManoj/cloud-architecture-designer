@@ -2,3 +2,5 @@
 test/fixtures/rendered/** -text
 test/fixtures/variants/** -text
 test/reference/** -text
+# Published diagrams are compared by SHA-256, so keep their bytes exactly as written.
+docs/diagrams/** -text

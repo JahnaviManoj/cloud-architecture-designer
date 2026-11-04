@@ -43,6 +43,24 @@ const SET_VIEW_DESCRIPTION = [
     "Hidden resources are counted in the hidden totals and remain inspectable by id.",
 ].join(" ");
 
+const COMPARE_DESCRIPTION = [
+    "Compares two submissions retained by the Helm Architecture canvas (the last 10), for example staging against prod, or a chart before and after a fix.",
+    "Pass the renderIds returned by submit_manifests. The view and the active diagram do not change.",
+    "Returns added and removed resources and relationships, changed Helm hooks, declared replicas and Service ports, and changed relationship evidence, with totals and the first 25 changes;",
+    "detailsPath names a workspace JSON file with every change when there are more. Both submissions' provenance is included.",
+    "Timestamps, digests, render IDs and the view are ignored, so identical manifests give identical:true. Fields outside the comparison (such as images or env values) are never compared.",
+    "After a chart fix, report which relationship changed, whether other workloads now match, and which diagnostics remain (inspect_graph).",
+].join(" ");
+
+const PUBLISH_DESCRIPTION = [
+    "Saves the image the Helm Architecture canvas shows at expectedRevision into the workspace, byte for byte, as an SVG below docs/diagrams/.",
+    "Pass the latest revision from submit_manifests or set_view. Fails with STALE_REVISION if the canvas has moved on, and NOT_READY if the last submission failed.",
+    "target defaults to docs/diagrams/<release>-<profile>.svg. Returns imagePath, svgSha256 and a Markdown embed relative to docs/architecture.md.",
+    "With updateDocs:true, it also replaces only the lines between <!-- helm-architecture:<release>-<profile>:start --> and the matching :end --> line in docs/architecture.md;",
+    "docsStatus says what happened (updated, unchanged, missing_or_ambiguous, conflict, write_failed). It never adds markers: if they are missing, give the user the snippet.",
+    "Publishing the same revision again writes identical bytes and cannot duplicate the embed. Only publish when the user asks.",
+].join(" ");
+
 export function createCanvasOptions({
     rendererCheck = checkRendererAssets(),
     timeoutMs = DEFAULT_RENDER_TIMEOUT_MS,
@@ -71,8 +89,9 @@ export function createCanvasOptions({
         id: CANVAS_ID,
         displayName: "Helm Architecture",
         description:
-            "Draws an inspectable architecture diagram from Kubernetes manifests that the agent renders with Helm; "
-            + "the agent submits them (submit_manifests), explains relationships with their manifest evidence (inspect_graph) and changes the view (set_view).",
+            "Draws an inspectable architecture diagram from Kubernetes manifests that the agent renders with Helm: submit them (submit_manifests), "
+            + "explain relationships with their manifest evidence (inspect_graph), change the view (set_view), compare submissions (compare_snapshots) "
+            + "and save the image to docs/diagrams (publish_diagram).",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         actions: [
             {
@@ -136,22 +155,37 @@ export function createCanvasOptions({
                 handler: handler("set_view"),
             },
             {
-                name: "proof_render",
-                description:
-                    "TEMPORARY stage 0 host check, removed in stage 4. Do not use it for charts: it replaces the diagram with one test icon. "
-                    + "Only call it when the user explicitly asks for the proof render.",
+                name: "compare_snapshots",
+                description: COMPARE_DESCRIPTION,
                 inputSchema: {
                     type: "object",
                     properties: {
-                        label: {
-                            type: "string",
-                            description: "Text under the icon. 1-40 letters, digits, spaces, dots, underscores or hyphens.",
-                            pattern: "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$",
-                        },
+                        baseRenderId: { type: "string", pattern: "^r-[0-9a-f]{16}$", description: "The earlier submission, e.g. staging or before a fix." },
+                        targetRenderId: { type: "string", pattern: "^r-[0-9a-f]{16}$", description: "The later submission, e.g. prod or after a fix." },
                     },
+                    required: ["baseRenderId", "targetRenderId"],
                     additionalProperties: false,
                 },
-                handler: handler("proof_render"),
+                handler: handler("compare_snapshots"),
+            },
+            {
+                name: "publish_diagram",
+                description: PUBLISH_DESCRIPTION,
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        expectedRevision: { type: "integer", minimum: 0, description: "The revision whose image to publish: the latest one returned." },
+                        target: {
+                            type: "string",
+                            maxLength: 512,
+                            description: "Workspace-relative .svg path below docs/diagrams/. Default: docs/diagrams/<release>-<profile>.svg.",
+                        },
+                        updateDocs: { type: "boolean", description: "Also replace the marked section in docs/architecture.md. Default false." },
+                    },
+                    required: ["expectedRevision"],
+                    additionalProperties: false,
+                },
+                handler: handler("publish_diagram"),
             },
         ],
         open: async (ctx) => {

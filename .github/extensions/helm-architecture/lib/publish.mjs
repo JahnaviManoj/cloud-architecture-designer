@@ -1,0 +1,244 @@
+// Publishing: write the exact SVG of one revision below docs/diagrams/, and
+// optionally replace one marked section of docs/architecture.md.
+//
+//   - targets are workspace-relative, below docs/diagrams/, ending in .svg
+//   - the destination directory is created if needed and checked after
+//     resolving links: it must still be below the workspace's docs/diagrams/
+//   - files are written to a temporary file in the same directory, flushed,
+//     checked once more by the caller (beforeCommit), then renamed into place
+//   - writers are serialized per canonical output path, across all instances
+//     in this process
+//   - the docs update replaces only the bytes between one exact, ordered pair
+//     of marker lines, re-reads the file just before writing, and never adds
+//     markers
+
+import { randomBytes } from "node:crypto";
+import {
+    closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { CodedError } from "./worker-jobs.mjs";
+import { isInside, realWorkspaceRoot } from "./paths.mjs";
+import { isPrintable, safeText } from "./diagnostics.mjs";
+
+export const DIAGRAMS_DIR = ["docs", "diagrams"];
+export const DOCS_FILE = ["docs", "architecture.md"];
+export const MAX_DOCS_BYTES = 1024 * 1024;
+const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/;
+const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i; // Windows device names
+const MAX_TARGET_LENGTH = 512;
+
+// --- Paths -----------------------------------------------------------------------
+
+export const defaultTarget = (p) => `docs/diagrams/${p.release}-${p.profile}.svg`;
+
+/**
+ * Validates a publish target and returns its segments, e.g. ["docs", "diagrams", "checkout-prod.svg"].
+ * @throws {CodedError} INVALID_INPUT
+ */
+export function parseTarget(value) {
+    const bad = (why) => new CodedError("INVALID_INPUT", `target ${why}: ${safeText(value, 200)}`, {
+        hint: "Use a workspace-relative path below docs/diagrams/ ending in .svg, e.g. docs/diagrams/checkout-prod.svg.",
+    });
+    if (typeof value !== "string" || !value || value.length > MAX_TARGET_LENGTH || !isPrintable(value)) throw bad("must be a short, printable path");
+    if (/^[\\/]/.test(value) || /^[A-Za-z]:/.test(value) || /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)) throw bad("must be relative");
+    const segments = value.split(/[\\/]+/).filter((s) => s !== "" && s !== ".");
+    if (segments.some((s) => s === "..")) throw bad("must not contain ..");
+    if (segments.length < 3 || segments[0] !== "docs" || segments[1] !== "diagrams") throw bad("must be below docs/diagrams/");
+    for (const s of segments) {
+        if (!SEGMENT.test(s) || RESERVED.test(s) || s.endsWith(".")) throw bad("has a file or folder name that is not allowed");
+    }
+    if (!segments.at(-1).endsWith(".svg") || segments.at(-1) === ".svg") throw bad("must name an .svg file");
+    return segments;
+}
+
+/** Markdown embed relative to docs/architecture.md. Alt text from the release and profile. */
+export function markdownEmbed(segments, provenance) {
+    const release = provenance.release.charAt(0).toUpperCase() + provenance.release.slice(1);
+    return `![${release} ${provenance.profile} architecture](./${segments.slice(1).join("/")})`;
+}
+
+export const markers = (p) => ({
+    start: `<!-- helm-architecture:${p.release}-${p.profile}:start -->`,
+    end: `<!-- helm-architecture:${p.release}-${p.profile}:end -->`,
+});
+
+// --- Locks -----------------------------------------------------------------------
+
+const locks = new Map(); // canonical path -> tail of its queue
+
+/** Runs fn with exclusive access to `key` among all writers in this process. */
+export async function withPathLock(key, fn) {
+    const canonical = process.platform === "win32" ? key.toLowerCase() : key;
+    const previous = locks.get(canonical) ?? Promise.resolve();
+    let release;
+    const current = new Promise((r) => { release = r; });
+    const tail = previous.then(() => current);
+    locks.set(canonical, tail);
+    await previous;
+    try {
+        return await fn();
+    } finally {
+        release();
+        if (locks.get(canonical) === tail) locks.delete(canonical);
+    }
+}
+
+// --- Atomic file writes ----------------------------------------------------------
+
+/**
+ * Writes `bytes` to `dir/name` through a flushed temporary file and a rename.
+ * `beforeCommit` runs after the temporary file is complete and may throw to abort.
+ */
+export async function writeAtomic(dir, name, bytes, { beforeCommit } = {}) {
+    const final = join(dir, name);
+    if (lstatSync(final, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new CodedError("WRITE_FAILED", `${name} exists and is a folder; nothing was written.`);
+    }
+    const temp = join(dir, `.${name}.${randomBytes(6).toString("hex")}.tmp`);
+    let fd;
+    try {
+        fd = openSync(temp, "wx");
+        let offset = 0;
+        while (offset < bytes.length) offset += writeSync(fd, bytes, offset, bytes.length - offset);
+        fsyncSync(fd);
+    } catch {
+        if (fd !== undefined) closeSync(fd);
+        rmSync(temp, { force: true });
+        throw new CodedError("WRITE_FAILED", `${name} could not be written.`);
+    }
+    closeSync(fd);
+    try {
+        beforeCommit?.();
+    } catch (err) {
+        rmSync(temp, { force: true });
+        throw err;
+    }
+    // On Windows a reader (an editor preview, a virus scanner) can hold the old file briefly.
+    for (let attempt = 0; ; attempt++) {
+        try {
+            renameSync(temp, final);
+            return;
+        } catch (err) {
+            if (attempt < 5 && ["EPERM", "EBUSY", "EACCES"].includes(err?.code)) {
+                await sleep(40 * (attempt + 1));
+                continue;
+            }
+            rmSync(temp, { force: true });
+            throw new CodedError("WRITE_FAILED", `${name} could not be replaced; another program may have it open.`);
+        }
+    }
+}
+
+/**
+ * Creates (if needed) the directory for `segments` and checks it is still
+ * below the workspace's docs/diagrams/ after resolving links. Returns its canonical path.
+ */
+export function prepareDiagramDir(workspaceRoot, segments) {
+    const root = realWorkspaceRoot(workspaceRoot);
+    const dir = join(root, ...segments.slice(0, -1));
+    try {
+        mkdirSync(dir, { recursive: true });
+    } catch {
+        throw new CodedError("WRITE_FAILED", `The folder ${segments.slice(0, -1).join("/")} could not be created.`);
+    }
+    const realDir = realpathSync.native(dir);
+    const realDiagrams = realpathSync.native(join(root, ...DIAGRAMS_DIR));
+    if (!isInside(root, realDiagrams) || !isInside(realDiagrams, realDir)) {
+        throw new CodedError("PATH_OUTSIDE_WORKSPACE", "The target folder resolves outside the workspace's docs/diagrams/; nothing was written.");
+    }
+    return { root, realDir };
+}
+
+// --- docs/architecture.md ----------------------------------------------------------
+
+function readDocs(path) {
+    let fd;
+    try {
+        fd = openSync(path, "r");
+    } catch {
+        return null;
+    }
+    try {
+        const stat = fstatSync(fd);
+        if (!stat.isFile() || stat.size > MAX_DOCS_BYTES) return null;
+        return readFileSync(fd);
+    } catch {
+        return null;
+    } finally {
+        closeSync(fd);
+    }
+}
+
+/** Splits text into lines with their offsets and line endings. */
+function lines(text) {
+    const out = [];
+    const re = /([^\r\n]*)(\r\n|\n|\r|$)/g;
+    for (let m; (m = re.exec(text)); ) {
+        out.push({ start: m.index, text: m[1], eol: m[2], next: m.index + m[0].length });
+        if (m[2] === "") break;
+    }
+    return out;
+}
+
+/**
+ * Replaces the section between the release/profile marker lines with `snippet`.
+ * `onBeforeCommit` is a test hook that runs just before the final re-read.
+ * @returns {Promise<{ docsStatus: string, docsMessage?: string }>}
+ *   updated | unchanged | missing_or_ambiguous | conflict | write_failed
+ */
+export async function updateDocsSection(workspaceRoot, provenance, snippet, { onBeforeCommit } = {}) {
+    const root = realWorkspaceRoot(workspaceRoot);
+    const path = join(root, ...DOCS_FILE);
+    const shown = DOCS_FILE.join("/");
+    let realPath;
+    try {
+        realPath = realpathSync.native(path);
+    } catch {
+        return { docsStatus: "missing_or_ambiguous", docsMessage: `${shown} does not exist; add the marker lines to it, or paste the snippet yourself.` };
+    }
+    if (!isInside(root, realPath)) return { docsStatus: "missing_or_ambiguous", docsMessage: `${shown} links outside the workspace.` };
+
+    return withPathLock(realPath, async () => {
+        const original = readDocs(realPath);
+        if (!original) return { docsStatus: "missing_or_ambiguous", docsMessage: `${shown} is not a readable file of at most ${MAX_DOCS_BYTES} bytes.` };
+        let text;
+        try {
+            text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(original);
+        } catch {
+            return { docsStatus: "missing_or_ambiguous", docsMessage: `${shown} is not valid UTF-8.` };
+        }
+        const { start, end } = markers(provenance);
+        const all = lines(text);
+        const starts = all.filter((l) => l.text === start);
+        const ends = all.filter((l) => l.text === end);
+        if (starts.length !== 1 || ends.length !== 1 || ends[0].start <= starts[0].start || !starts[0].eol) {
+            return {
+                docsStatus: "missing_or_ambiguous",
+                docsMessage: `${shown} needs exactly one line "${start}" followed later by one line "${end}".`,
+            };
+        }
+        const from = starts[0].next;
+        const to = ends[0].start;
+        const inner = snippet + starts[0].eol; // keep the file's newline convention
+        if (text.slice(from, to) === inner) return { docsStatus: "unchanged" };
+        const updated = Buffer.from(text.slice(0, from) + inner + text.slice(to), "utf8");
+
+        try {
+            await writeAtomic(dirname(realPath), basename(realPath), updated, {
+                beforeCommit: () => {
+                    onBeforeCommit?.();
+                    const now = readDocs(realPath);
+                    if (!now || !now.equals(original)) throw new CodedError("DOCS_CONFLICT", "changed");
+                },
+            });
+        } catch (err) {
+            if (err?.code === "DOCS_CONFLICT") {
+                return { docsStatus: "conflict", docsMessage: `${shown} changed while it was being updated; it was left as it is.` };
+            }
+            return { docsStatus: "write_failed", docsMessage: `${shown} could not be written; it was left as it is.` };
+        }
+        return { docsStatus: "updated" };
+    });
+}

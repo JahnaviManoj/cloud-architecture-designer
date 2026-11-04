@@ -689,7 +689,7 @@ test("the refresh prompt is built from provenance and names the canvas", async (
         "Re-render the checkout Helm chart at charts/checkout for the prod profile in namespace shop with the values files "
         + "values/common.yaml, values/prod.yaml (in that order), write a fresh submission under .cache/helm-architecture/, "
         + "and submit it to the Helm Architecture canvas.");
-    assert.equal(s.stage, 3);
+    assert.ok(s.stage >= 3);
     assert.equal(s.workspaceRoot, ROOT);
 });
 

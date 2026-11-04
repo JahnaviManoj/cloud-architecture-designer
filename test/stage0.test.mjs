@@ -1,4 +1,5 @@
-// Stage 0 tests: canvas lifecycle, loopback server, proof action, renderer.
+// Stage 0 tests: canvas lifecycle, loopback server, the first action round trip, renderer.
+// The temporary proof_render action was removed in stage 4; these tests use submit_manifests.
 // Run with `npm test`. No Copilot host, Helm or network is required.
 
 import { test, after } from "node:test";
@@ -6,8 +7,8 @@ import assert from "node:assert/strict";
 import { request } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
 import {
@@ -16,6 +17,8 @@ import {
 import { loadIconRegistry } from "../.github/extensions/helm-architecture/lib/icons.mjs";
 import { findSvgProblems } from "../.github/extensions/helm-architecture/lib/svg-safety.mjs";
 
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const PROD = { contractPath: "test/fixtures/rendered/prod/contract.json" };
 const canvases = [];
 function newCanvas(opts) {
     const c = createCanvasOptions(opts);
@@ -45,10 +48,11 @@ function get(url, { host, method = "GET" } = {}) {
     });
 }
 
-async function openCanvas(c, id = freshId()) {
-    const result = await c.options.open(ctxFor(id, { session: { workingDirectory: "D:/work" } }));
+async function openCanvas(c, id = freshId(), workingDirectory = ROOT) {
+    const result = await c.options.open(ctxFor(id, { session: { workingDirectory } }));
     return { id, ...result };
 }
+const submit = (c, id, input = PROD) => action(c, "submit_manifests").handler(ctxFor(id, { input }));
 
 const action = (c, name) => c.options.actions.find((a) => a.name === name);
 const decode = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
@@ -57,11 +61,11 @@ const svgTexts = (svg) => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((
 
 // --- Canvas declaration -----------------------------------------------------
 
-test("declares one canvas; the temporary proof action is still registered", () => {
+test("declares one canvas with the five production actions and no proof action", () => {
     const c = newCanvas();
     assert.equal(c.options.id, "helm-architecture");
-    // Stage 3 adds the first three production actions; proof_render goes in stage 4.
-    assert.deepEqual(c.options.actions.map((a) => a.name), ["submit_manifests", "inspect_graph", "set_view", "proof_render"]);
+    assert.deepEqual(c.options.actions.map((a) => a.name),
+        ["submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram"]);
     for (const a of c.options.actions) {
         assert.ok(!a.name.startsWith("canvas."), "canvas. prefix is reserved");
         assert.equal(a.inputSchema.additionalProperties, false);
@@ -91,7 +95,7 @@ test("open starts a loopback server on an ephemeral port with a token path", asy
     assert.equal(state.revision, 0);
     assert.equal(state.renderId, null);
     assert.equal(state.server.port, Number(u.port));
-    assert.equal(state.environment.workingDirectory, "D:/work");
+    assert.equal(state.environment.workingDirectory, ROOT);
 
     const fixture = await get(url + "fixture.svg");
     assert.equal(fixture.status, 200);
@@ -115,18 +119,18 @@ test("server rejects a wrong token, wrong Host, mutations and unknown paths", as
     assert.equal((await get(url + "diagram.svg")).status, 404, "no diagram before the first render");
 });
 
-// --- Proof action -------------------------------------------------------------
+// --- First action round trip ---------------------------------------------------
 
-test("proof_render updates revision, event counter and served diagram", async () => {
+test("an action updates revision, event counter and served diagram", async () => {
     const c = newCanvas();
     const { id, url } = await openCanvas(c);
     const before = JSON.parse((await get(url + "state.json")).body);
 
-    const res = await action(c, "proof_render").handler(ctxFor(id, { input: { label: "host-check" } }));
+    const res = await submit(c, id);
     assert.equal(res.ok, true);
     assert.equal(res.state, "ready");
     assert.equal(res.revision, 1);
-    assert.equal(res.renderId, null);
+    assert.match(res.renderId, /^r-[0-9a-f]{16}$/);
     assert.match(res.svgSha256, /^[0-9a-f]{64}$/);
     assert.ok(JSON.stringify(res).length < 4096, "response stays under 4 KiB");
     assert.ok(!JSON.stringify(res).includes("<svg"), "response carries no SVG markup");
@@ -134,23 +138,23 @@ test("proof_render updates revision, event counter and served diagram", async ()
     const after = JSON.parse((await get(url + "state.json")).body);
     assert.equal(after.revision, 1);
     assert.ok(after.events > before.events);
-    assert.deepEqual(after.lastGood, { revision: 1, label: "host-check", kind: "proof" });
+    assert.deepEqual(after.lastGood, { revision: 1, renderId: res.renderId, kind: "diagram" });
     assert.match(after.renderer.graphvizVersion, /^\d+\.\d+/);
 
     const diagram = await get(url + "diagram.svg?rev=1");
     assert.equal(diagram.status, 200);
     assert.match(diagram.headers["content-type"], /image\/svg\+xml/);
-    assert.ok(svgTexts(diagram.body).includes("host-check"));
+    assert.ok(svgTexts(diagram.body).includes("checkout"));
 
-    const again = await action(c, "proof_render").handler(ctxFor(id, { input: {} }));
+    const again = await submit(c, id);
     assert.equal(again.revision, 2);
 });
 
-test("proof_render rejects invalid input without changing state", async () => {
+test("an action rejects invalid input without changing state", async () => {
     const c = newCanvas();
     const { id } = await openCanvas(c);
-    const run = (input) => action(c, "proof_render").handler(ctxFor(id, { input }));
-    for (const input of [{ label: "ok", extra: 1 }, { label: "" }, { label: "<script>" }, { label: 5 }, { label: "x".repeat(41) }, ["label"], "label"]) {
+    const run = (input) => submit(c, id, input);
+    for (const input of [{ contractPath: "ok", extra: 1 }, { contractPath: "" }, { contractPath: 5 }, {}, ["contractPath"], "contractPath"]) {
         const res = await run(input);
         assert.equal(res.ok, false, JSON.stringify(input));
         assert.equal(res.code, "INVALID_INPUT");
@@ -158,9 +162,9 @@ test("proof_render rejects invalid input without changing state", async () => {
     }
 });
 
-test("proof_render without an open instance returns NO_INSTANCE", async () => {
+test("an action without an open instance returns NO_INSTANCE", async () => {
     const c = newCanvas();
-    const res = await action(c, "proof_render").handler(ctxFor("never-opened", { input: {} }));
+    const res = await submit(c, "never-opened");
     assert.equal(res.ok, false);
     assert.equal(res.code, "NO_INSTANCE");
 });
@@ -177,7 +181,7 @@ test("re-opening an existing instance returns the same panel", async () => {
 test("close stops the server and render worker; reopen gets a new server", async () => {
     const c = newCanvas();
     const { id, url } = await openCanvas(c);
-    await action(c, "proof_render").handler(ctxFor(id, { input: { label: "before-close" } }));
+    await submit(c, id);
     const instance = await c.instances.get(id);
     assert.equal(instance.jobs.workerRunning, true);
 
@@ -198,7 +202,7 @@ test("instances are isolated", async () => {
     const a = await openCanvas(c);
     const b = await openCanvas(c);
     assert.notEqual(a.url, b.url);
-    await action(c, "proof_render").handler(ctxFor(a.id, { input: { label: "only-a" } }));
+    await submit(c, a.id);
     const stateA = JSON.parse((await get(a.url + "state.json")).body);
     const stateB = JSON.parse((await get(b.url + "state.json")).body);
     assert.equal(stateA.revision, 1);
@@ -300,7 +304,7 @@ test("missing renderer assets give an actionable error and the canvas still open
         assert.equal(status, "Renderer assets missing");
         const state = JSON.parse((await get(url + "state.json")).body);
         assert.equal(state.error.code, "RENDERER_ASSETS_MISSING");
-        const res = await action(c, "proof_render").handler(ctxFor(id, { input: {} }));
+        const res = await submit(c, id);
         assert.equal(res.code, "RENDERER_ASSETS_MISSING");
         assert.equal(res.revision, 0);
     } finally {

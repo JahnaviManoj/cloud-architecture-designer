@@ -150,10 +150,7 @@ function renderDiagram(s) {
     const src = `diagram.svg?rev=${good.revision}`;
     if (img.getAttribute("src") !== src) img.src = src;
     img.hidden = false;
-    if (good.kind === "proof") {
-        img.alt = `Deployment icon labelled ${good.label}, revision ${good.revision}`;
-        $("diagram-note").textContent = `Revision ${good.revision} · proof image labelled "${good.label}"`;
-    } else if (d) {
+    if (d) {
         img.alt = d.alt;
         const p = s.snapshot?.provenance;
         const stale = s.status !== "ready" ? " This image is from before the latest request." : "";
@@ -406,6 +403,140 @@ function renderSelection(s) {
 
 $("clear-selection").addEventListener("click", () => act("clear_selection", {}));
 
+// --- Publish ---------------------------------------------------------------------------
+
+function renderPublish(s) {
+    const show = Boolean(s.diagram && s.snapshot);
+    $("publish-section").hidden = !show;
+    if (!show) return;
+    const ready = s.status === "ready";
+    $("publish-target").placeholder = s.publish.defaultTarget ?? "";
+    $("publish-run").disabled = !ready;
+    $("publish-run").textContent = `Publish revision ${s.revision}`;
+    const message = $("publish-message");
+    if (!ready) {
+        message.textContent = "Publishing is possible once a submission is ready.";
+        message.dataset.kind = "wait";
+    } else if (message.dataset.kind === "wait") {
+        message.textContent = "";
+        message.dataset.kind = "";
+    }
+
+    const last = s.publish.last;
+    $("publish-result").hidden = !last;
+    if (!last) return;
+    $("publish-facts").replaceChildren(
+        fact("Published", `revision ${last.revision}${last.revision === s.revision ? " (current)" : ""}`),
+        fact("File", last.imagePath),
+        fact("SHA-256", last.svgSha256),
+        fact("Docs", last.docsStatus.replace(/_/g, " ") + (last.docsMessage ? `: ${last.docsMessage}` : "")),
+    );
+    if ($("publish-markdown").value !== last.markdown) $("publish-markdown").value = last.markdown;
+}
+
+$("publish-run").addEventListener("click", async () => {
+    if (!current) return;
+    const message = $("publish-message");
+    message.dataset.kind = "";
+    message.textContent = "Publishing…";
+    const target = $("publish-target").value.trim();
+    const res = await act("publish_diagram", {
+        expectedRevision: current.revision,
+        ...(target ? { target } : {}),
+        updateDocs: $("publish-docs").checked,
+    });
+    message.textContent = res.ok
+        ? `Wrote ${res.imagePath} from revision ${res.revision}.`
+        : `${res.code}: ${res.message}${res.hint ? ` ${res.hint}` : ""}`;
+});
+
+// --- Compare ---------------------------------------------------------------------------
+
+const RELATION = {
+    routes_to: "routes to", selects_pods: "selects Pods", uses_configmap: "uses ConfigMap", uses_secret: "uses Secret", mounts_pvc: "mounts PVC",
+};
+/** "Kind name" from a resource ID (k8s/group/kind/scope/namespace/name, percent-encoded segments). */
+function idName(id) {
+    const parts = String(id).split("/");
+    return parts.length === 6 ? `${decodeURIComponent(parts[2])} ${decodeURIComponent(parts[5])}` : id;
+}
+
+function formatValue(field, value) {
+    if (value === null || value === undefined) return "none";
+    if (field === "ports") {
+        return value.length ? value.map((p) => `${p.name ?? "(unnamed)"} ${p.port ?? "?"}→${p.targetPort ?? "?"}${p.protocol ? ` ${p.protocol}` : ""}`).join("; ") : "none";
+    }
+    return Array.isArray(value) ? value.join(", ") || "none" : String(value);
+}
+
+function changeItem(c) {
+    if (c.entry === "resource") {
+        const who = `${c.kind} ${c.name}`;
+        if (c.change === "added") return listItem(`Added ${who}`, "change-added");
+        if (c.change === "removed") return listItem(`Removed ${who}`, "change-removed");
+        return listItem(`${who}: ${c.field} ${formatValue(c.field, c.before)} → ${formatValue(c.field, c.after)}`, "change-changed");
+    }
+    const what = `${idName(c.from)} ${RELATION[c.type] ?? c.type} ${idName(c.to)}`;
+    if (c.change === "added") return listItem(`Added relationship: ${what}`, "change-added");
+    if (c.change === "removed") return listItem(`Removed relationship: ${what}`, "change-removed");
+    const li = listItem(`Evidence changed: ${what}`, "change-changed");
+    li.append(el("ul", {}, [
+        ...c.added.map((e) => el("li", {}, [el("span", { text: `+ ${e.field}${e.value !== undefined ? ` = ${e.value}` : ""} ` }), mono(e.pointer)])),
+        ...c.removed.map((e) => el("li", {}, [el("span", { text: `− ${e.field}${e.value !== undefined ? ` = ${e.value}` : ""} ` }), mono(e.pointer)])),
+    ]));
+    return li;
+}
+
+let retainedKey = "";
+
+function snapshotLabel(r) {
+    const time = r.receivedAt.replace("T", " ").replace(/\.\d+Z$/, "Z");
+    return `${r.release} / ${r.profile} · ${time} · ${r.renderId}${r.active ? " (active)" : ""}`;
+}
+
+function renderCompare(s) {
+    const retained = s.retained ?? [];
+    $("compare-section").hidden = !retained.length;
+    if (!retained.length) return;
+
+    const key = retained.map((r) => `${r.renderId}${r.active ? "*" : ""}`).join(",");
+    if (key !== retainedKey) {
+        retainedKey = key;
+        const keep = { base: $("compare-base").value, target: $("compare-target").value };
+        for (const which of ["base", "target"]) {
+            $(`compare-${which}`).replaceChildren(...retained.map((r) => el("option", { text: snapshotLabel(r), attrs: { value: r.renderId } })));
+        }
+        const ids = retained.map((r) => r.renderId);
+        const active = retained.find((r) => r.active)?.renderId ?? ids.at(-1);
+        const before = ids[Math.max(0, ids.indexOf(active) - 1)];
+        $("compare-base").value = ids.includes(keep.base) ? keep.base : before;
+        $("compare-target").value = ids.includes(keep.target) ? keep.target : active;
+    }
+
+    const cmp = s.comparison;
+    if (!cmp) {
+        $("comparison").replaceChildren();
+        return;
+    }
+    const side = (x) => `${x.provenance.release} / ${x.provenance.profile} (${x.renderId})`;
+    const t = cmp.totals;
+    $("comparison").replaceChildren(
+        el("h3", { text: `${side(cmp.base)} → ${side(cmp.target)}` }),
+        el("p", { text: cmp.identical ? "No differences in the compared fields."
+            : `Resources: ${t.resources.added} added, ${t.resources.removed} removed, ${t.resources.changed} changed. `
+                + `Relationships: ${t.relationships.added} added, ${t.relationships.removed} removed, ${t.relationships.changed} with changed evidence.` }),
+        el("ul", { className: "list changes" }, cmp.changes.map(changeItem)),
+        el("p", { className: "muted small", text: cmp.note }),
+    );
+}
+
+$("compare-run").addEventListener("click", async () => {
+    const message = $("compare-message");
+    message.textContent = "Comparing…";
+    const res = await act("compare_snapshots", { baseRenderId: $("compare-base").value, targetRenderId: $("compare-target").value });
+    message.textContent = res.ok ? `${res.changeCount} change${res.changeCount === 1 ? "" : "s"}.` : `${res.code}: ${res.message}`;
+});
+
 // --- Whole panel -----------------------------------------------------------------------
 
 function render(s) {
@@ -438,6 +569,8 @@ function render(s) {
     renderView(s);
     renderOutline(s);
     renderSelection(s);
+    renderPublish(s);
+    renderCompare(s);
 
     $("environment").replaceChildren(
         fact("Node.js", s.environment.node),

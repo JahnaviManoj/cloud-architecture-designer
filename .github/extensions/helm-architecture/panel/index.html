@@ -10,7 +10,7 @@
 <main>
   <header>
     <h1>Helm Architecture</h1>
-    <p class="stage">Stage 3 build · panel and agent actions</p>
+    <p class="stage">Stage 4 build · compare and publish</p>
   </header>
 
   <p id="status" class="status" role="status" aria-live="polite">Loading…</p>
@@ -74,6 +74,38 @@
       <button id="clear-selection" type="button">Clear selection</button>
     </div>
     <div id="selection" class="selection"></div>
+  </section>
+
+  <section id="publish-section" aria-labelledby="publish-heading" hidden>
+    <h2 id="publish-heading">Publish</h2>
+    <p class="muted">Saves the image shown above, byte for byte, as an SVG below docs/diagrams/ in the workspace.</p>
+    <label class="search">File
+      <input id="publish-target" type="text" autocomplete="off" spellcheck="false" />
+    </label>
+    <label class="check"><input id="publish-docs" type="checkbox" /> Also update the marked section in docs/architecture.md</label>
+    <div class="tools">
+      <button id="publish-run" type="button">Publish</button>
+    </div>
+    <p id="publish-message" class="muted" aria-live="polite"></p>
+    <div id="publish-result" class="result" hidden>
+      <dl class="facts" id="publish-facts"></dl>
+      <label for="publish-markdown" class="small muted">Markdown embed (relative to docs/architecture.md):</label>
+      <textarea id="publish-markdown" rows="2" readonly></textarea>
+    </div>
+  </section>
+
+  <section id="compare-section" aria-labelledby="compare-heading" hidden>
+    <h2 id="compare-heading">Compare</h2>
+    <p class="muted">Compares two received snapshots. The diagram and its view do not change.</p>
+    <div class="controls">
+      <label>Base <select id="compare-base"></select></label>
+      <label>Target <select id="compare-target"></select></label>
+    </div>
+    <div class="tools">
+      <button id="compare-run" type="button">Compare</button>
+    </div>
+    <p id="compare-message" class="muted" aria-live="polite"></p>
+    <div id="comparison" class="result"></div>
   </section>
 
   <section aria-labelledby="snapshot-heading">

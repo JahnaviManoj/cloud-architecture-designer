@@ -1,4 +1,4 @@
-// One canvas instance: its state, render jobs, loopback server and report files.
+// One canvas instance: its state, render jobs, loopback server, report files and publication.
 //
 // Agent actions and panel requests call the same handlers through
 // handleAction(), so both get identical validation, state rules and responses.
@@ -13,8 +13,9 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { startInstanceServer } from "./server.mjs";
-import { RenderJobs, buildProofGraph, assembleSvg } from "./renderer.mjs";
+import { RenderJobs, assembleSvg } from "./renderer.mjs";
 import {
     DEFAULT_LIMITS, ParseJobs, fitResponse, ingestSubmission, snapshotSummary, submissionResponseFields,
 } from "./ingest.mjs";
@@ -26,6 +27,13 @@ import { ReportStore } from "./reports.mjs";
 import {
     CursorCodec, MAX_DETAIL_RESPONSE_BYTES, MAX_EVIDENCE, PAGE_SIZE, boundDetail, elementDetail, outlineEntries,
 } from "./inspect.mjs";
+import { COMPARED_FIELDS_NOTE, compareGraphs } from "./compare.mjs";
+import {
+    defaultTarget, markdownEmbed, parseTarget, prepareDiagramDir, updateDocsSection, withPathLock, writeAtomic,
+} from "./publish.mjs";
+
+/** Inline changes in a compare_snapshots response; the complete list goes to a report file. */
+export const MAX_INLINE_CHANGES = 25;
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
@@ -33,9 +41,9 @@ const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 export const MAX_SNAPSHOTS = 10;
 
 /** Actions the panel may call through the loopback server. Submissions come from the agent only. */
-export const PANEL_ACTIONS = new Set(["inspect_graph", "set_view", "clear_selection"]);
+export const PANEL_ACTIONS = new Set(["inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "clear_selection"]);
 /** Actions registered with Copilot. */
-export const AGENT_ACTIONS = new Set(["submit_manifests", "inspect_graph", "set_view", "proof_render"]);
+export const AGENT_ACTIONS = new Set(["submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram"]);
 
 const PANEL_DIR = new URL("../panel/", import.meta.url);
 const PANEL_FILES = {
@@ -48,21 +56,9 @@ const panelAssets = new Map(
     Object.entries(PANEL_FILES).map(([name, type]) => [name, { type, body: readFileSync(new URL(name, PANEL_DIR)) }]),
 );
 
-const PROOF_LABEL = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/;
 const RENDER_ID = /^r-[0-9a-f]{16}$/;
 const MAX_ID_LENGTH = 2048;
 const MAX_CURSOR_LENGTH = 512;
-
-export function validateProofInput(input) {
-    const value = input ?? {};
-    if (typeof value !== "object" || Array.isArray(value)) return "Input must be an object.";
-    const unexpected = Object.keys(value).filter((k) => k !== "label");
-    if (unexpected.length) return `Unexpected properties: ${unexpected.join(", ")}.`;
-    if (value.label !== undefined && (typeof value.label !== "string" || !PROOF_LABEL.test(value.label))) {
-        return "label must be 1-40 characters: letters, digits, space, dot, underscore or hyphen, starting with a letter or digit.";
-    }
-    return null;
-}
 
 /** Checks that `input` is a plain object with only `allowed` keys. Returns the object. */
 function objectInput(input, allowed) {
@@ -108,6 +104,44 @@ export function validateSetViewInput(input) {
     return value;
 }
 
+export function validateCompareInput(input) {
+    const value = objectInput(input, ["baseRenderId", "targetRenderId"]);
+    for (const key of ["baseRenderId", "targetRenderId"]) {
+        if (typeof value[key] !== "string" || !RENDER_ID.test(value[key])) {
+            throw new CodedError("INVALID_INPUT", `${key} is required: a renderId returned by submit_manifests.`);
+        }
+    }
+    return value;
+}
+
+export function validatePublishInput(input) {
+    const value = objectInput(input, ["expectedRevision", "target", "updateDocs"]);
+    if (!Number.isSafeInteger(value.expectedRevision) || value.expectedRevision < 0) {
+        throw new CodedError("INVALID_INPUT", "expectedRevision is required: the revision whose image should be published.");
+    }
+    if (value.updateDocs !== undefined && typeof value.updateDocs !== "boolean") {
+        throw new CodedError("INVALID_INPUT", "updateDocs must be true or false.");
+    }
+    if (value.target !== undefined) parseTarget(value.target);
+    return value;
+}
+
+/** Provenance trimmed for responses: lists and strings bounded. */
+function provenanceSummary(p) {
+    return {
+        producer: p.producer,
+        producerVersion: p.producerVersion ? safeText(p.producerVersion, 80) : null,
+        chart: p.chart ? safeText(p.chart, 200) : null,
+        release: p.release,
+        profile: p.profile,
+        namespace: p.namespace,
+        values: (p.values ?? []).slice(0, 20).map((v) => safeText(v, 200)),
+        sourceRevision: p.sourceRevision ? safeText(p.sourceRevision, 100) : null,
+        generatedAt: p.generatedAt,
+        mode: p.mode,
+    };
+}
+
 /** A prompt the user can paste into chat to re-render the active snapshot's chart. Built from provenance only. */
 export function refreshPrompt(p) {
     const parts = [`Re-render the ${p.release} Helm chart`];
@@ -124,7 +158,7 @@ export class CanvasInstance {
     events = 0;
     error = null;
     svg = null;
-    /** Legend, outline and metadata for the diagram in this.svg, or null for the stage 0 proof image. */
+    /** Legend, outline and metadata for the diagram in this.svg, or null before the first render. */
     diagram = null;
     lastGood = null;
     /** Presentation settings; kept across submissions. */
@@ -137,6 +171,10 @@ export class CanvasInstance {
     activeRenderId = null;
     /** The element last inspected by ID, by the agent or the panel: { id } or null. */
     selection = null;
+    /** The last comparison, by the agent or the panel, in full. */
+    comparison = null;
+    /** The last successful publication. */
+    lastPublish = null;
     #activatedAt = new Map(); // renderId -> revision at which it became active
     #requestSeq = 0;
     #viewQueue = Promise.resolve();
@@ -195,8 +233,9 @@ export class CanvasInstance {
                 case "submit_manifests": return await this.ingest(input);
                 case "inspect_graph": return await this.inspectGraph(input);
                 case "set_view": return await this.setView(input);
+                case "compare_snapshots": return this.compareSnapshots(input);
+                case "publish_diagram": return await this.publishDiagram(input);
                 case "clear_selection": return this.clearSelection(input);
-                case "proof_render": return await this.proofRender(input);
                 default: return this.#fail("INVALID_INPUT", `Unknown action: ${safeText(name, 60)}.`);
             }
         } catch (err) {
@@ -209,7 +248,7 @@ export class CanvasInstance {
         const active = this.activeSnapshot;
         return {
             canvas: "helm-architecture",
-            stage: 3,
+            stage: 4,
             status: this.status,
             revision: this.revision,
             renderId: this.activeRenderId,
@@ -224,6 +263,15 @@ export class CanvasInstance {
             selection: this.#selectionDetail(),
             refreshPrompt: active ? refreshPrompt(active.provenance) : null,
             retainedSnapshots: this.snapshots.size,
+            retained: [...this.snapshots.values()].map((s) => ({
+                renderId: s.renderId, release: s.provenance.release, profile: s.provenance.profile,
+                receivedAt: s.receivedAt, active: s.renderId === this.activeRenderId,
+            })),
+            comparison: this.comparison,
+            publish: {
+                defaultTarget: active ? defaultTarget(active.provenance) : null,
+                last: this.lastPublish,
+            },
             workspaceRoot: this.workspaceRoot,
             reportsDirectory: this.reports.directory,
             renderer: {
@@ -585,13 +633,13 @@ export class CanvasInstance {
         return run;
     }
 
-    #requireCurrent(expectedRevision) {
+    #requireCurrent(expectedRevision, what = "change the view") {
         if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed.");
         if (this.status !== "ready" || !this.diagram || !this.activeSnapshot) {
             throw new CodedError("NOT_READY",
-                this.status === "rendering" ? "A submission is in progress; the view can change once it is ready."
-                    : this.status === "failed" ? "The last submission failed. Submit valid manifests before changing the view."
-                        : "There is no diagram to change yet.", {
+                this.status === "rendering" ? `A submission is in progress; you can ${what} once it is ready.`
+                    : this.status === "failed" ? `The last submission failed. Submit valid manifests before you ${what}.`
+                        : `There is no diagram yet, so you cannot ${what}.`, {
                     hint: "Submit manifests with submit_manifests, then retry with the revision it returns.",
                 });
         }
@@ -628,49 +676,105 @@ export class CanvasInstance {
         return this.#envelope({ ok: true, changed: true, view, svgSha256: diagram.svgSha256, ...this.#totals() });
     }
 
-    // --- proof_render --------------------------------------------------------------
+    // --- compare_snapshots ---------------------------------------------------------
 
-    /** TEMPORARY stage 0 proof action. Removed when the five production actions land (stage 4). */
-    async proofRender(input) {
+    /**
+     * compare_snapshots: { baseRenderId, targetRenderId }, any two retained submissions.
+     * Read-only: the active render, revision and view are unchanged. The panel
+     * shows the complete result; responses stay under 16 KiB.
+     */
+    compareSnapshots(input) {
         if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
-        const invalid = validateProofInput(input);
-        if (invalid) return this.#fail("INVALID_INPUT", invalid);
-        if (!this.rendererCheck.ok) return this.#fail(this.rendererCheck.code, this.rendererCheck.message, this.rendererCheck.hint);
-
-        const label = input?.label ?? "proof";
-        const seq = ++this.#requestSeq;
-        this.status = "rendering";
-        this.#changed();
-        try {
-            const { dot, images } = buildProofGraph(this.registry, { kind: "Deployment", name: label });
-            const svg = assembleSvg(await this.jobs.render(dot, images), this.registry);
-            if (seq !== this.#requestSeq) return this.#fail("SUPERSEDED", "A newer request replaced this one.");
-            if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
-            this.svg = svg;
-            this.diagram = null;
-            this.selection = null;
-            this.revision++;
-            this.lastGood = { revision: this.revision, label, kind: "proof" };
-            this.status = "ready";
-            this.error = null;
-            this.errorDiagnostics = [];
-            this.errorDetailsPath = null;
-            this.#changed();
-            return this.#envelope({
-                ok: true,
-                label,
-                svgBytes: Buffer.byteLength(svg),
-                svgSha256: sha256(svg),
-                note: "Temporary stage 0 proof action.",
-            });
-        } catch (err) {
-            if (seq !== this.#requestSeq) return this.#fail("SUPERSEDED", "A newer request replaced this one.");
-            if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
-            this.status = "failed";
-            this.error = { code: err.code ?? "LAYOUT_FAILED", message: String(err.message).slice(0, 300) };
-            this.#changed();
-            return this.#fail(this.error.code, this.error.message);
+        const { baseRenderId, targetRenderId } = validateCompareInput(input);
+        const missing = [baseRenderId, targetRenderId].filter((id) => !this.snapshots.has(id));
+        if (missing.length) {
+            const retained = [...this.snapshots.keys()];
+            throw new CodedError("UNKNOWN_SNAPSHOT",
+                `${[...new Set(missing)].join(" and ")} ${missing.length > 1 ? "are" : "is"} not retained. This canvas keeps the last ${MAX_SNAPSHOTS} submissions.`, {
+                    hint: retained.length ? `Retained render IDs, oldest first: ${retained.join(", ")}.` : "Nothing has been submitted yet.",
+                });
         }
+        const base = this.snapshots.get(baseRenderId);
+        const target = this.snapshots.get(targetRenderId);
+        const { changes, totals } = compareGraphs(base, target);
+        const side = (s) => ({
+            renderId: s.renderId, receivedAt: s.receivedAt, manifestSha256: s.manifestSha256, provenance: provenanceSummary(s.provenance),
+        });
+        const compared = { base: side(base), target: side(target) };
+        this.comparison = { ...compared, identical: changes.length === 0, totals, changes, note: COMPARED_FIELDS_NOTE };
+        this.#changed();
+
+        let details = {};
+        const report = () => this.#report(`compare-${baseRenderId}-${targetRenderId}.json`, {
+            kind: "helm-architecture comparison", ...this.comparison,
+        });
+        if (changes.length > MAX_INLINE_CHANGES) details = report();
+        const build = (count) => this.#envelope({
+            ok: true,
+            compared,
+            identical: changes.length === 0,
+            totals,
+            changes: changes.slice(0, count),
+            changeCount: changes.length,
+            changesTruncated: count < changes.length,
+            note: COMPARED_FIELDS_NOTE,
+            ...details,
+        });
+        for (let count = Math.min(MAX_INLINE_CHANGES, changes.length); count >= 0; count = count > 5 ? count - 5 : count - 1) {
+            if (count < changes.length && !details.detailsPath && !details.detailsError) details = report();
+            const response = build(count);
+            if (Buffer.byteLength(JSON.stringify(response)) <= MAX_DETAIL_RESPONSE_BYTES) return response;
+        }
+        return build(0);
+    }
+
+    // --- publish_diagram -----------------------------------------------------------
+
+    /**
+     * publish_diagram: { expectedRevision, target?, updateDocs? }.
+     * Writes the exact SVG of the current, ready revision. Serialized with
+     * view changes; the revision is checked again just before the rename.
+     */
+    async publishDiagram(input) {
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        const request = validatePublishInput(input);
+        const run = this.#viewQueue.then(() => this.#publish(request));
+        this.#viewQueue = run.catch(() => {});
+        return run;
+    }
+
+    async #publish({ expectedRevision, target, updateDocs = false }) {
+        this.#requireCurrent(expectedRevision, "publish");
+        const snapshot = this.activeSnapshot;
+        const { svg, revision } = this;
+        const p = snapshot.provenance;
+        const segments = parseTarget(target ?? defaultTarget(p));
+        const bytes = Buffer.from(svg, "utf8");
+        const svgSha256 = sha256(bytes);
+
+        const { realDir } = prepareDiagramDir(this.workspaceRoot, segments);
+        const name = segments.at(-1);
+        await withPathLock(join(realDir, name), () => writeAtomic(realDir, name, bytes, {
+            beforeCommit: () => {
+                if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed; nothing was published.");
+                if (this.revision !== revision || this.svg !== svg) {
+                    throw new CodedError("STALE_REVISION", `The canvas moved past revision ${revision} while publishing; nothing was written.`);
+                }
+            },
+        }));
+
+        const imagePath = segments.join("/");
+        const markdown = markdownEmbed(segments, p);
+        // The image is written; the document is attempted only now, so a failed image never edits the docs.
+        const docs = updateDocs
+            ? { docsPath: "docs/architecture.md", ...(await updateDocsSection(this.workspaceRoot, p, markdown)) }
+            : { docsStatus: "not_requested" };
+        this.lastPublish = {
+            revision, renderId: snapshot.renderId, imagePath, svgSha256, svgBytes: bytes.length, markdown, ...docs,
+            publishedAt: new Date().toISOString(),
+        };
+        this.#changed();
+        return this.#envelope({ ok: true, imagePath, svgSha256, svgBytes: bytes.length, markdown, ...docs });
     }
 
     async dispose() {

@@ -47,3 +47,37 @@ This repository has a Copilot canvas, **Helm Architecture**, that draws Kubernet
   - On `STALE_REVISION`, read the current revision with `inspect_graph` and retry.
 - **Reading full details:** when a response has `detailsPath`, the complete details are in that workspace JSON file. Read it with your file tools.
 - **What the canvas shows:** the diagram is declared, client-rendered configuration, not the state of a cluster. Secret and ConfigMap contents are never read.
+
+## Compare submissions
+
+- Call `compare_snapshots` with two `renderId`s from earlier `submit_manifests` calls. The canvas keeps the last 10, so pass the earlier one as `baseRenderId`, for example staging, or the chart before a fix.
+- It reports:
+  - added and removed resources and relationships
+  - changed Helm hooks, declared replicas and Service ports
+  - changed relationship evidence
+- Timestamps, digests and the view are ignored, so identical manifests give `identical: true`.
+- Only those fields are compared. Do not claim that the manifests are otherwise the same.
+
+## Fix a chart
+
+When the user asks you to fix something the diagram shows (for example a Service selector that matches no Pods):
+
+1. Inspect the Service, then the candidate workload, and explain the mismatch with the pointers and values from `inspect_graph`. An unmatched selector alone does not prove a bug; check the templates and values to see what was intended.
+2. Propose the smallest change to the chart source or values. Make it with your normal file-editing tools only after the user agrees.
+3. Run `helm lint` on the chart, then render again with the **same** release, namespace and values files, into a new directory, and submit it.
+4. Call `compare_snapshots` with the before and after `renderId`s. Report:
+   - which relationship changed
+   - whether other workloads now match
+   - which diagnostics remain
+5. Never run `helm install`, `helm upgrade` or anything else that changes a cluster. Rendering is all this workflow needs.
+
+For the test chart, the broken-selector case is rendered with `values/common.yaml`, `values/prod.yaml`, then `variants/broken-selector.yaml`. The fix is the selector in `variants/broken-selector.yaml`.
+
+## Publish the diagram
+
+- Only publish when the user asks.
+- Call `publish_diagram` with the latest `revision`. With no `target`, the image goes to `docs/diagrams/<release>-<profile>.svg`. Any `target` must be an `.svg` below `docs/diagrams/`.
+- Pass `updateDocs: true` only when the user wants `docs/architecture.md` updated. The canvas replaces only the lines between its `<!-- helm-architecture:<release>-<profile>:start -->` and `:end -->` markers.
+  - Report `docsStatus`.
+  - If it is `missing_or_ambiguous` or `conflict`, give the user the returned `markdown` snippet. Do not add markers or edit the page yourself unless asked.
+- Publishing the same revision again writes identical bytes and never adds a second embed.

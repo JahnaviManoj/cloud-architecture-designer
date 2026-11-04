@@ -9,6 +9,10 @@
 //   --hide <Kind,...>     after the submissions, hide these kinds with set_view (for example --hide Secret,ConfigMap)
 //   --inspect <id>        then call inspect_graph with this resource or relationship ID;
 //                         "outline" reads every outline page instead
+//   --compare             compare_snapshots: the first successful submission against the last
+//   --publish             publish_diagram for the current revision (default docs/diagrams/<release>-<profile>.svg)
+//   --target <path>       with --publish: a different .svg path below docs/diagrams/
+//   --update-docs         with --publish: also replace the marked section of docs/architecture.md
 //   --svg <file>          finally, write the current diagram to <file>
 //   --panel               keep the instance running and print its panel URL (Ctrl+C to stop)
 //   --workspace <dir>     workspace root (default: the current directory)
@@ -19,7 +23,7 @@ import { writeFileSync } from "node:fs";
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
 
 const args = process.argv.slice(2);
-const VALUE_FLAGS = new Set(["--svg", "--workspace", "--hide", "--inspect"]);
+const VALUE_FLAGS = new Set(["--svg", "--workspace", "--hide", "--inspect", "--target"]);
 const flags = new Map();
 const contracts = [];
 for (let i = 0; i < args.length; i++) {
@@ -30,7 +34,7 @@ for (let i = 0; i < args.length; i++) {
 
 if (!contracts.length) {
     console.error("Usage: npm run ingest -- <contractPath> [<contractPath> ...] [--resources] [--graph] "
-        + "[--hide <Kind,...>] [--inspect <id|outline>] [--svg <file>] [--panel] [--workspace <dir>]");
+        + "[--hide <Kind,...>] [--inspect <id|outline>] [--compare] [--publish [--target <path>] [--update-docs]] [--svg <file>] [--panel] [--workspace <dir>]");
     process.exit(2);
 }
 
@@ -42,6 +46,7 @@ const instance = await canvas.instances.get(ctx.instanceId);
 const action = (name, input) => canvas.options.actions.find((a) => a.name === name).handler({ ...ctx, actionName: name, input });
 
 let failed = 0;
+const submitted = [];
 function show(title, response) {
     if (!response.ok) failed++;
     console.log(`\n# ${title}  (${Buffer.byteLength(JSON.stringify(response))} bytes)`);
@@ -52,6 +57,7 @@ for (const contractPath of contracts) {
     const response = await action("submit_manifests", { contractPath });
     show(`submit_manifests ${contractPath}`, response);
     if (!response.ok) continue;
+    submitted.push(response.renderId);
     const snap = instance.activeSnapshot;
     if (flags.has("--resources")) {
         console.log("Resources:");
@@ -86,6 +92,25 @@ if (flags.has("--inspect")) {
     } else {
         show(`inspect_graph ${target}`, await action("inspect_graph", { renderId, id: target }));
     }
+}
+
+if (flags.has("--compare")) {
+    if (submitted.length < 2) {
+        console.error("--compare needs at least two successful submissions.");
+        failed++;
+    } else {
+        const input = { baseRenderId: submitted[0], targetRenderId: submitted.at(-1) };
+        show(`compare_snapshots ${input.baseRenderId} → ${input.targetRenderId}`, await action("compare_snapshots", input));
+    }
+}
+
+if (flags.has("--publish")) {
+    const input = {
+        expectedRevision: instance.revision,
+        ...(flags.has("--target") ? { target: String(flags.get("--target")) } : {}),
+        ...(flags.has("--update-docs") ? { updateDocs: true } : {}),
+    };
+    show(`publish_diagram ${JSON.stringify(input)}`, await action("publish_diagram", input));
 }
 
 if (flags.has("--svg") && instance.svg && instance.diagram) {

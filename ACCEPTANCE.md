@@ -210,7 +210,7 @@ Reference screenshots in `test/visual/screenshots/` (`*-win32.png`). At 420 px t
 
 ## Stage 3: Connect the panel and agent
 
-**Status: in progress.** Automated checks pass. Your checks 1–5 and the VS Code exit test (6–10) are pending.
+**Status: passed (2026-11-04).** Automated checks pass, and your checks 1–5 and the VS Code exit test (6–10) passed.
 
 Decisions (2026-11-03):
 - **1a.** The companion agent instructions are in `.github/copilot-instructions.md`, and the action descriptions carry the same workflow.
@@ -222,7 +222,7 @@ Decisions (2026-11-03):
 | `submit_manifests`, `inspect_graph`, `set_view`; path-only submit with bounded response; report files for oversized details; UI and agent through the same handlers | Done. `lib/canvas.mjs` registers the actions; `CanvasInstance.handleAction` serves both Copilot and the panel's `POST actions/<name>`; report files are written by `lib/reports.mjs`. |
 | Render IDs and revisions; stale mutations rejected; an older render never replaces the newest request | Done. `STALE_REVISION`, `STALE_RENDER`, `STALE_CURSOR`, `UNKNOWN_SNAPSHOT`, `UNKNOWN_ID`, `NOT_READY`, `SUPERSEDED`. View changes are serialized and re-checked at commit. |
 | Last good image kept with its source revision after a failure; concurrent instances isolated; cleanup on close | Done (automated). |
-| **Exit test** | Pending: your checks 6–10 in VS Code desktop. |
+| **Exit test** | Passed: your checks 6–10 in VS Code desktop (2026-11-04). |
 
 ### Actions
 
@@ -287,6 +287,79 @@ Run 1–5 in a PowerShell terminal at the repository root. Run 6–10 in VS Code
 | 8 | Ask: *Why does the checkout Service connect to the Deployment?* | Copilot calls `inspect_graph`. Its answer cites selector `app=checkout` at `/spec/selector/app` and the pod label `app=checkout` at `/spec/template/metadata/labels/app`. The panel's Selected section shows the element Copilot inspected, with the same values and pointers |
 | 9 | Ask: *Don't group the diagram by namespace, and lay it out left to right.* | Copilot calls `set_view`. Without reopening the canvas, the panel shows revision 2, View shows Group by **Nothing** and Direction **Left to right**, and the render ID in Snapshot is unchanged |
 | 10 | In the panel, tick **Secret** under Hide kinds (revision 3). Then ask Copilot: *Show all kinds again.* | Copilot calls `set_view` with `hiddenKinds: []`. If it sends revision 2 it gets `STALE_REVISION`, reads the current revision and retries. The panel ends one revision higher with the Secret visible |
+
+| Date | Steps passed | Notes |
+| --- | --- | --- |
+| 2026-11-04 | 1–10 | Run on Windows: steps 1–5 in PowerShell and Edge, steps 6–10 in VS Code desktop with a live Copilot session. You reported that every step behaved as expected, including Copilot rendering the chart, submitting it, explaining the Service → Deployment edge with its pointers, and changing the view without reopening the canvas. |
+
+## Stage 4: Compare snapshots and publish
+
+**Status: in progress.** Automated checks pass. Your checks 1–5 and the VS Code exit test (6–11) are pending.
+
+Decisions (2026-11-04):
+- **1a.** The chart-fix exercise runs on a temporary git branch, and the edit is discarded afterwards, so the committed broken-selector fixture stays intact.
+- **2a.** `docs/architecture.md` is committed with one `checkout-prod` marker pair. A published `docs/diagrams/checkout-prod.svg` is meant to be committed with it.
+
+| Checklist item | Status |
+| --- | --- |
+| `compare_snapshots` over submitted IDs, resource identities, typed edges and allowlisted attributes; 10-snapshot retention and eviction; active view preserved | Done. `lib/compare.mjs`. Compared fields: identity, Helm hooks, declared replicas, Service ports, relationships and their evidence. |
+| `publish_diagram` for a ready revision; default and explicit paths; publication after the inputs are deleted; image path and Markdown snippet; workspace-bound paths; atomic replacement | Done. `lib/publish.mjs`: write to a temporary file, flush, re-check the revision, rename. Writers to one path take turns across instances. |
+| On request, update one uniquely marked section; recheck before writing; return the snippet when markers are missing, ambiguous or concurrently changed | Done. `docsStatus` is one of `not_requested`, `updated`, `unchanged`, `missing_or_ambiguous`, `conflict`, `write_failed`. The update keeps the file's newline style and BOM. |
+| Agent-side chart-fix workflow: repository tools, lint, Helm render, fresh submission of the same profile | Instructions in `.github/copilot-instructions.md` ("Fix a chart"). Pending: your exit test steps 8–9. |
+| `proof_render` removed now that all five actions are registered | Done. The stage 0 tests now use `submit_manifests`. |
+| **Exit test** | Pending: your checks 6–11 in VS Code desktop. |
+
+### Versions
+
+No new dependencies. The package is 6,018,362 bytes with `node_modules` (stage 3: 5,986,354) and 335,118 bytes without.
+
+### Automated results (2026-11-04)
+
+| Gate | Command | Expected | Actual |
+| --- | --- | --- | --- |
+| All unit and contract tests, Helm unreachable | `npm run test:no-helm` | All pass | 100 of 100 (stage 4 adds 18) |
+| Staging → prod | `stage4.test.mjs` | Exactly: Deployment replicas 1 → 3, Ingress added, `routes_to` added. Computed from the full graphs while the view hides Ingress and Secret; render ID, revision and view unchanged | Passed |
+| Identical manifests | `stage4.test.mjs` | `identical: true`, no changes | Passed |
+| Variants | `stage4.test.mjs` | Broken selector → prod: only `selects_pods` added. Missing Secret → prod: Secret and `uses_secret` added | Passed |
+| Evidence, ports, hooks | `stage4.test.mjs` | Each reported per field; evidence lists the removed `envFrom` pointer and the added volume pointer | Passed |
+| Retention | `stage4.test.mjs` | 11 submissions keep 10; the evicted ID gives `UNKNOWN_SNAPSHOT` with the retained IDs in the hint | Passed |
+| Large diff | `stage4.test.mjs` | 59 changes: 25 inline, under 16 KiB, all 59 in `detailsPath` | Passed |
+| Publish bytes | `stage4.test.mjs` | Default path; file = served `diagram.svg` = response SHA-256, after the inputs were deleted; republish gives identical bytes; after a view change, the new revision's bytes; subfolder target and embed | Passed |
+| Publish rules | `stage4.test.mjs` | `NOT_READY` before any submission and after a failed one; `STALE_REVISION`; 17 invalid targets refused with nothing written; junction out of `docs/diagrams` refused; a failed image write leaves the docs untouched; 8 concurrent publishes from 2 instances leave one whole image and no temporary files | Passed |
+| Docs update | `stage4.test.mjs` | CRLF and BOM kept, only the marked lines change, second run `unchanged`. Missing file, no markers, other profile, duplicate, reversed, start only, indented and inline markers all give `missing_or_ambiguous` with the file unchanged. A concurrent edit gives `conflict` and keeps the other writer's text | Passed |
+| Committed docs page | `stage4.test.mjs` | `docs/architecture.md` has one ordered `checkout-prod` pair and can be filled | Passed |
+| Visual and panel (Edge) | `npm run test:visual` | Earlier checks, plus: Compare defaults and diff text; Publish writes the image and updates docs, republish `unchanged`, a bad target refused; Publish disabled after a failure; 420 px screenshots of both sections in light and dark | 19 of 19 |
+| Mutation checks | Removed the docs re-read before commit; removed evidence comparison; removed the `docs/diagrams` containment check | Tests fail | Each broke its test (conflict, evidence, junction) |
+| Offline renderer, fixtures | `npm run proof:offline`, `npm run fixtures:check` | Pass; 11 matches | Passed; 11 matches |
+| Rehearsal of check 4 (mine) | `npm run ingest -- … --publish --update-docs`, twice | `updated` then `unchanged`; one line changed between the markers; file SHA-256 = response | Passed; prod with the default view is `69f7b52d…6cfa10` |
+
+### Visual review (mine, 2026-11-04)
+
+The Publish and Compare sections fit 420 px without horizontal scroll in light and dark. The SHA-256 wraps inside its column. Changes are marked `+`, `−` and `~` as well as described in words. The compare screenshot masks the snapshot selectors and the heading, because render IDs and receipt times differ on every run; the published SHA-256 is deterministic and stays visible.
+
+### Findings for later stages
+
+- **What compare covers.** Only the sanitized projection is compared. A change to an image tag, environment value or annotation gives an empty diff by design; the response and the panel say so.
+- **Line endings in Git.** With `core.autocrlf=true`, a checked-out `docs/architecture.md` has CRLF. The docs update keeps whatever the file uses, so `git diff` shows only the replaced line. Published SVGs are marked `-text` so their bytes, and SHA-256, survive a checkout.
+- **Panel writes.** The panel's Publish button writes into the workspace through the same handler as Copilot. It is protected like the other panel requests (instance token, exact Origin, JSON only).
+
+### Exit test: your checks
+
+Run 1–5 in a PowerShell terminal at the repository root. **Commit stage 4 before step 6**: the chart-fix steps use a temporary branch, and uncommitted work would travel with it.
+
+| # | Command or step | Expected |
+| --- | --- | --- |
+| 1 | `npm run test:no-helm` | `pass 100`, `fail 0` |
+| 2 | `npm run test:visual` | `19 passed` |
+| 3 | `npm run ingest -- test/fixtures/rendered/staging/contract.json test/fixtures/rendered/prod/contract.json --compare` | `compare_snapshots` shows `"changeCount": 3`: Deployment `replicas` `1` → `3`, Ingress added, relationship added |
+| 4 | `Copy-Item docs\architecture.md $env:TEMP\arch-before.md`<br>`npm run ingest -- test/fixtures/rendered/prod/contract.json --publish --update-docs`<br>`(Get-FileHash docs\diagrams\checkout-prod.svg).Hash.ToLower()`<br>`git diff --no-index $env:TEMP\arch-before.md docs\architecture.md`<br>Run the `npm run ingest` line again. Then restore:<br>`Copy-Item $env:TEMP\arch-before.md docs\architecture.md -Force; Remove-Item docs\diagrams -Recurse -Force` | First run: `"docsStatus": "updated"` and a `svgSha256` equal to the `Get-FileHash` output (`69f7b52d…6cfa10`). The diff shows one line removed (`_Not published yet…`) and one added (`![Checkout prod architecture](./diagrams/checkout-prod.svg)`). Second run: `"docsStatus": "unchanged"` |
+| 5 | `npm run ingest -- test/fixtures/rendered/staging/contract.json test/fixtures/rendered/prod/contract.json --panel`, open the URL in Edge, click **Compare**. Press Ctrl+C when done; don't click Publish here. | Base is staging and Target is prod (active). The result says "3 changes." and lists "Deployment checkout: replicas 1 → 3", "Added Ingress checkout", "Added relationship: Ingress checkout routes to Service checkout". The status still says revision 2 |
+| 6 | Commit stage 4. In VS Code press Ctrl+Shift+P → **Developer: Reload Window**, so the extension reloads. Open a new local Copilot chat and the Helm Architecture canvas. | The panel subtitle reads "Stage 4 build · compare and publish" |
+| 7 | Ask: *Render the checkout chart in test/fixtures/source with staging values and then with prod values, submit both to the Helm Architecture canvas, and compare them.* | Copilot calls `compare_snapshots` with the two render IDs and reports 3 changes: one Ingress added, one relationship (Ingress routes to Service) added, Deployment replicas 1 → 3. The panel's Compare section shows the same |
+| 8 | In the VS Code terminal: `git switch -c selector-fix-demo`. Ask: *Render prod again with variants/broken-selector.yaml applied after the prod values, submit it, and explain why the Service has no Pods.* | The panel shows 5 resources and 2 relationships. Copilot cites `app=checkout-wrong` at `/spec/selector/app` against the pod label `app=checkout` at `/spec/template/metadata/labels/app` |
+| 9 | Ask: *Fix it.* Approve the edit and commands. Then run `git diff`. | Copilot changes the selector in `test/fixtures/source/variants/broken-selector.yaml`, runs `helm lint`, re-renders with the same values into a new directory, submits, and compares before and after: one `selects Pods` relationship added and no unmatched-selector diagnostic left. `git diff` shows only that file. Then discard it: `git restore test/fixtures/source/variants/broken-selector.yaml; git switch master; git branch -D selector-fix-demo` |
+| 10 | Ask: *Render prod again, submit it, then publish the diagram and update the docs.* | `docsStatus` is `updated`. The panel's Publish section shows `docs/diagrams/checkout-prod.svg` and a SHA-256 equal to `(Get-FileHash docs\diagrams\checkout-prod.svg).Hash.ToLower()`. With the default view that is `69f7b52d…6cfa10` |
+| 11 | Ask: *Publish it again with the docs update.* Then run `git diff docs/architecture.md` and `(Select-String -Path docs\architecture.md -SimpleMatch '![Checkout prod architecture]').Count`. | `docsStatus` is `unchanged`. The diff shows only the line between the markers replaced by the embed, and the count is `1`. You can commit `docs/` afterwards as the published diagram |
 
 | Date | Steps passed | Notes |
 | --- | --- | --- |
