@@ -66,8 +66,14 @@ export function parseManifest(bytes, options) {
     try {
         text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
-        throw new ParseFailure("YAML_PARSE_FAILED", "The manifest is not valid UTF-8.", [
-            diagnostic({ code: "MANIFEST_ENCODING", severity: "error", message: "The manifest is not valid UTF-8." }),
+        // Windows PowerShell 5.1 writes UTF-16 when redirecting with `>`; say so, since that is the usual cause.
+        const utf16 = bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
+        const message = utf16
+            ? "The manifest is UTF-16, not UTF-8. Windows PowerShell 5.1 writes UTF-16 when redirecting with >; "
+                + "run the redirect through cmd instead: cmd /c \"helm template ... > manifests.yaml\"."
+            : "The manifest is not valid UTF-8.";
+        throw new ParseFailure("YAML_PARSE_FAILED", message, [
+            diagnostic({ code: "MANIFEST_ENCODING", severity: "error", message }),
         ]);
     }
 

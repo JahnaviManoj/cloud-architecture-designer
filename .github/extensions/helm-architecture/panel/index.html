@@ -10,7 +10,7 @@
 <main>
   <header>
     <h1>Helm Architecture</h1>
-    <p class="stage">Stage 2 build · graph and diagram</p>
+    <p class="stage">Stage 3 build · panel and agent actions</p>
   </header>
 
   <p id="status" class="status" role="status" aria-live="polite">Loading…</p>
@@ -24,7 +24,7 @@
 
   <section aria-labelledby="diagram-heading">
     <h2 id="diagram-heading">Diagram</h2>
-    <p id="diagram-note" class="muted">Nothing rendered yet. Submit manifests to draw a diagram.</p>
+    <p id="diagram-note" class="muted">Nothing rendered yet. Ask Copilot to render a chart and submit it to this canvas.</p>
     <div id="diagram-tools" class="tools" hidden>
       <button id="zoom" type="button" aria-pressed="false">Show at native size</button>
     </div>
@@ -32,10 +32,48 @@
       <img id="diagram" class="card" alt="" hidden />
     </div>
     <ul id="legend" class="legend" aria-label="Legend" hidden></ul>
-    <details id="outline-details" hidden>
-      <summary id="outline-summary">Outline</summary>
-      <div id="outline" class="outline"></div>
-    </details>
+  </section>
+
+  <section id="view-section" aria-labelledby="view-heading" hidden>
+    <h2 id="view-heading">View</h2>
+    <fieldset id="view-controls" class="controls">
+      <legend class="visually-hidden">Diagram view</legend>
+      <label>Group by
+        <select id="view-group">
+          <option value="namespace">Namespace</option>
+          <option value="none">Nothing</option>
+        </select>
+      </label>
+      <label>Direction
+        <select id="view-direction">
+          <option value="TB">Top to bottom</option>
+          <option value="LR">Left to right</option>
+        </select>
+      </label>
+      <fieldset class="kinds">
+        <legend>Hide kinds</legend>
+        <div id="view-kinds"></div>
+      </fieldset>
+    </fieldset>
+    <p id="view-message" class="muted" aria-live="polite"></p>
+  </section>
+
+  <section id="outline-section" aria-labelledby="outline-heading" hidden>
+    <h2 id="outline-heading">Outline</h2>
+    <p class="muted">The same resources and relationships as the image. Select one to see the manifest fields behind it.</p>
+    <label class="search">Search
+      <input id="outline-search" type="search" autocomplete="off" spellcheck="false" placeholder="kind, name or namespace" />
+    </label>
+    <p id="outline-count" class="muted" aria-live="polite"></p>
+    <div id="outline" class="outline"></div>
+  </section>
+
+  <section id="selection-section" aria-labelledby="selection-heading" hidden>
+    <h2 id="selection-heading">Selected</h2>
+    <div class="tools">
+      <button id="clear-selection" type="button">Clear selection</button>
+    </div>
+    <div id="selection" class="selection"></div>
   </section>
 
   <section aria-labelledby="snapshot-heading">
@@ -44,6 +82,14 @@
     <div id="snapshot-body" hidden>
       <p id="snapshot-mode" class="mode"></p>
       <dl class="facts" id="snapshot-facts"></dl>
+      <div class="refresh">
+        <label for="refresh-prompt">To refresh this snapshot, paste this into Copilot chat:</label>
+        <textarea id="refresh-prompt" rows="4" readonly></textarea>
+        <div class="tools">
+          <button id="copy-prompt" type="button">Copy prompt</button>
+          <span id="copy-message" class="muted" aria-live="polite"></span>
+        </div>
+      </div>
       <details id="resources-details">
         <summary id="resources-summary">Resources</summary>
         <ul id="resources" class="list mono"></ul>

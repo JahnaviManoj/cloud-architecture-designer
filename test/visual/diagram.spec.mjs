@@ -96,13 +96,11 @@ for (const colorScheme of ["light", "dark"]) {
         const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
         expect(pageWidth, "no horizontal page scroll").toBeLessThanOrEqual(PANEL_WIDTH);
 
-        await page.locator("#outline-details summary").click();
         const outline = page.locator("#outline");
         for (const text of ["Ingress checkout", "Service checkout", "Deployment checkout", "Secret checkout", "ConfigMap fixture-info"]) {
             await expect(outline).toContainText(text);
         }
         await expect(outline).toContainText("routes to → Service checkout");
-        await page.locator("#outline-details summary").click();
 
         await expect(page.locator("section[aria-labelledby=diagram-heading]")).toHaveScreenshot(`panel-${PANEL_WIDTH}-${colorScheme}.png`);
         await context.close();

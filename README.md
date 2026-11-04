@@ -2,7 +2,21 @@
 
 A render-only GitHub Copilot canvas that turns agent-rendered Kubernetes manifests into an inspectable architecture diagram. The design and staged plan are in [Helm-Canvas-Specification-v2.md](Helm-Canvas-Specification-v2.md); progress is in [ACCEPTANCE.md](ACCEPTANCE.md).
 
-**Current build: stage 2** (graph and diagram). The extension reads a submission contract and its manifest from the workspace, verifies the manifest digest, parses the YAML into a sanitized snapshot, derives relationships with evidence, and draws a self-contained SVG with Kubernetes icons, a legend and a text outline. Copilot still sees only the temporary `proof_render` action; `submit_manifests`, `inspect_graph` and `set_view` are registered in stage 3. Until then, use `npm run ingest`.
+**Current build: stage 3** (panel and agent actions). The extension reads a submission contract and its manifest from the workspace and verifies the manifest digest. It parses the YAML into a sanitized snapshot and derives relationships with evidence. It then draws a self-contained SVG with Kubernetes icons, a legend and a text outline.
+
+Copilot drives it through three actions. The panel uses the same handlers:
+
+| Action | What it does |
+| --- | --- |
+| `submit_manifests({contractPath})` | Ingests one agent-rendered submission. Returns a render ID, a revision, counts and up to 10 diagnostics, in under 4 KiB. |
+| `inspect_graph({renderId, id?, cursor?})` | Without `id`, returns the visible outline 25 entries at a time. With `id`, returns one resource or relationship with its evidence: each field's JSON Pointer and value. Responses stay under 16 KiB. |
+| `set_view({expectedRevision, changes})` | Changes `groupBy`, `direction` or `hiddenKinds`. A stale revision is rejected. |
+
+Details that do not fit a response are written to `.cache/helm-architecture/reports/<instance>/`, and the response names the file as `detailsPath`. The files are deleted when the canvas closes. The temporary stage 0 `proof_render` action stays until stage 4.
+
+The agent's side of the workflow (render with Helm, digest, contract, submit) is in [.github/copilot-instructions.md](.github/copilot-instructions.md). On Windows, redirect Helm's output through `cmd /c "helm template … > manifests.yaml"`. Windows PowerShell's `>` re-encodes the output.
+
+The workspace root is the Copilot session's working directory. In a multi-root workspace, that is the folder the session started in.
 
 ## Setup
 
@@ -22,7 +36,7 @@ The extension never runs Helm. Helm is needed only on the agent side, to render 
 | `npm test` | Unit and contract tests. Needs no Copilot host, Helm or network. |
 | `npm run test:no-helm` | The same tests with an empty PATH, plus a check that `helm` cannot be started. |
 | `npm run test:visual` | Playwright checks of the real panel (420 px, light and dark) and the standalone SVG, against accepted screenshots in `test/visual/screenshots/`. Uses the installed Microsoft Edge. `test:visual:update` accepts new screenshots after an intended change. |
-| `npm run ingest -- <contractPath>...` | Submits contracts to a real canvas instance and prints each response. Options: `--resources` (resource IDs), `--graph` (relationships, evidence and diagnostics), `--svg <file>` (save the diagram), `--hide <Kind,...>` (hide kinds), `--panel` (keep running and print the panel URL). |
+| `npm run ingest -- <contractPath>...` | Submits contracts to a real canvas instance through the registered actions, and prints each response. Options: `--resources` (resource IDs), `--graph` (relationships, evidence and diagnostics), `--hide <Kind,...>` (`set_view`), `--inspect <id\|outline>` (`inspect_graph`), `--svg <file>` (save the diagram), `--panel` (keep running and print the panel URL). |
 | `npm run fixtures:render` | Re-renders the Helm fixtures and rewrites their contracts (needs Helm). |
 | `npm run fixtures:check` | Re-renders in memory and compares with the committed fixtures (needs Helm). |
 | `npm run proof:offline` | Renders an icon with Helm, Python and Graphviz unreachable and the network blocked. Writes `test-results/stage0/`. |
@@ -60,9 +74,12 @@ Ceilings: 64 KiB per contract, 10 MiB per manifest, 15 s per parse and per layou
 ```
 .github/extensions/helm-architecture/   the installed extension
   extension.mjs        SDK entry point (the only file that imports the SDK)
-  lib/                 canvas, instance, loopback server, renderer, icons, SVG safety,
+  lib/                 canvas (action declarations), instance (shared handlers), loopback server,
+                       renderer, icons, SVG safety,
                        ingestion (paths, contract, manifests, kubernetes, diagnostics, workers),
-                       graph (relationships), view, diagram (DOT, legend, outline)
+                       graph (relationships), view, diagram (DOT, legend, outline),
+                       inspect (outline pages, details, cursors), reports (detailsPath files)
+.github/copilot-instructions.md         the agent workflow for rendering and submitting a chart
   panel/               panel HTML, CSS, JS and the bundled fixture image
   assets/icons/        Kubernetes icons (Apache-2.0, kubernetes/community), registry.json with origin and license per icon
 test/                  node:test suites

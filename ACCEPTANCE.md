@@ -207,3 +207,86 @@ Reference screenshots in `test/visual/screenshots/` (`*-win32.png`). At 420 px t
 | Date | Steps passed | Notes |
 | --- | --- | --- |
 | 2026-11-03 | 1–9 | Run on Windows with Edge. Step 7 used DevTools device mode at 420 px and the prefers-color-scheme emulation for light and dark; the first instructions lacked the theme switch and were corrected. |
+
+## Stage 3: Connect the panel and agent
+
+**Status: in progress.** Automated checks pass. Your checks 1–5 and the VS Code exit test (6–10) are pending.
+
+Decisions (2026-11-03):
+- **1a.** The companion agent instructions are in `.github/copilot-instructions.md`, and the action descriptions carry the same workflow.
+- **2a.** The workspace root is the session's working directory. The host does not list workspace folders, so the root cannot be chosen when the canvas opens. See the findings below.
+
+| Checklist item | Status |
+| --- | --- |
+| Snapshot provenance, copyable refresh prompt, status, image, searchable outline, selected-resource inspection | Done. The panel has View, Outline (with search) and Selected sections. The refresh prompt is built from provenance, and the panel never starts agent turns. |
+| `submit_manifests`, `inspect_graph`, `set_view`; path-only submit with bounded response; report files for oversized details; UI and agent through the same handlers | Done. `lib/canvas.mjs` registers the actions; `CanvasInstance.handleAction` serves both Copilot and the panel's `POST actions/<name>`; report files are written by `lib/reports.mjs`. |
+| Render IDs and revisions; stale mutations rejected; an older render never replaces the newest request | Done. `STALE_REVISION`, `STALE_RENDER`, `STALE_CURSOR`, `UNKNOWN_SNAPSHOT`, `UNKNOWN_ID`, `NOT_READY`, `SUPERSEDED`. View changes are serialized and re-checked at commit. |
+| Last good image kept with its source revision after a failure; concurrent instances isolated; cleanup on close | Done (automated). |
+| **Exit test** | Pending: your checks 6–10 in VS Code desktop. |
+
+### Actions
+
+| Action | Input | Returns | Size bound |
+| --- | --- | --- | --- |
+| `submit_manifests` | `{contractPath}` | `renderId`, `revision`, profile, verified digest, counts, hidden counts, up to 10 diagnostics, plus `detailsPath` when there are more | 4 KiB |
+| `inspect_graph` | `{renderId, id?, cursor?}` | Without `id`: one outline page of up to 25 entries in display order (each resource followed by the relationships it starts), visible and hidden totals, `nextCursor`. With `id`: the resource or relationship detail with evidence pointers, `visible`, and `selected` | 16 KiB. Up to 25 relationships, evidence entries and attribute entries; otherwise `detailsPath` |
+| `set_view` | `{expectedRevision, changes: {groupBy?, direction?, hiddenKinds?}}` | `changed`, `view`, visible and hidden totals, `svgSha256` | small |
+| `proof_render` | `{label?}` | Temporary; its description tells the agent not to use it. Removed in stage 4 | small |
+
+Panel-only actions: `inspect_graph`, `set_view` and `clear_selection`. The panel cannot call `submit_manifests` or `proof_render`.
+
+### Versions
+
+No new dependencies. The package is 5,986,354 bytes with `node_modules` (stage 2: 5,927,333) and 303,110 bytes without.
+
+### Automated results (2026-11-03)
+
+| Gate | Command | Expected | Actual |
+| --- | --- | --- | --- |
+| All unit and contract tests, Helm unreachable | `npm run test:no-helm` | All pass | 82 of 82 (stage 3 adds 22) |
+| Action schemas | `stage3.test.mjs` | Exact required fields, `additionalProperties: false` at every level, no instance field, workflow described | Passed |
+| Path-only submit | `stage3.test.mjs` | Response under 4 KiB with no SVG, resources or provenance; rejected inputs leave the active render unchanged | Passed |
+| Exit-test equivalent | `stage3.test.mjs` | `inspect_graph` on the Service and its edge returns `app=checkout` at `/spec/selector/app` and `/spec/template/metadata/labels/app`; the panel's selection holds the same evidence | Passed |
+| Paging and cursors | `stage3.test.mjs` | 92 entries over 4 pages, each exactly once; a tampered cursor gives `INVALID_INPUT`; a cursor from an older revision gives `STALE_CURSOR` | Passed |
+| View rules | `stage3.test.mjs` | Hide Secret: same render ID, revision 2, 4/2 visible, 1/1 hidden; identical change is a no-op; the next submission keeps the view; stale, invalid and not-ready changes are rejected; of two racing changes one wins | Passed |
+| Overlap and recovery | `stage3.test.mjs` | Older submit `SUPERSEDED`; a submit during a view change wins and image and view agree; after a failure the image stays at its revision and remains inspectable; view changes are blocked until a good submit | Passed |
+| Report files | `stage3.test.mjs` | 15 diagnostics: 10 inline plus `detailsPath` with all 15; failure report; Service selecting 40 Deployments on 13 labels with 200-character names stays under 16 KiB per response, with the complete detail in the file; directory deleted on close; nothing written through a junction that leaves the workspace | Passed |
+| Panel POST security | `stage3.test.mjs` | Same response as the agent; refused: missing or foreign Origin, `localhost` alias, cross-site fetch, non-JSON type, panel submit or proof, unknown action, more than 16 KiB, duplicate keys, wrong Host, wrong token, OPTIONS preflight | Passed |
+| Isolation | `stage3.test.mjs` | A view change and selection in one instance do not touch the other; closing one stops its server and workers, and the other keeps serving | Passed |
+| Sentinel | `stage3.test.mjs` | Absent from every action response, `state.json`, the SVG and report files | Passed |
+| UTF-16 manifest | `stage3.test.mjs` | Rejected, and the message names the Windows PowerShell cause and the `cmd /c` fix; a UTF-8 BOM is accepted | Passed |
+| Visual and panel (Edge) | `npm run test:visual` | Stage 2 checks, plus search, click-to-inspect with pointers, view controls, a Copilot view change and inspection showing without reload, keyboard use, the refresh prompt, and 420 px screenshots of the new sections in light and dark | 14 of 14 |
+| Mutation checks | Removed the Origin check; removed the stale-revision check | Tests fail | 1 and 2 tests failed, respectively |
+| Offline renderer, fixtures | `npm run proof:offline`, `npm run fixtures:check` | Pass; 11 matches | Passed; 11 matches |
+
+### Visual review (mine, 2026-11-03)
+
+The diagram section is unchanged apart from the outline, which moved into its own section; the stage 2 reference screenshots were re-accepted for that reason only. The new View, Outline and Selected sections fit 420 px without horizontal scroll in light and dark. Selected entries are highlighted in both places they appear, and pointers are set in monospace.
+
+### Findings for later stages
+
+- **Multi-root workspaces (decision 2a).** The root is the session's working directory, shown in the panel under Environment. In a multi-root workspace, a contract in another folder is refused with `PATH_OUTSIDE_WORKSPACE`. A folder picker needs the host to list workspace folders.
+- **Windows PowerShell re-encodes redirected output.** `helm template … > file` in Windows PowerShell 5.1 writes UTF-16 by default, or UTF-8 with a BOM under some settings. `cmd /c "helm template … > file"` reproduced the committed prod fixture byte for byte (`33ca12bc…`). The instructions, the submit description and the UTF-16 error message all point to `cmd /c`.
+- **Selection is held by the instance.** Inspecting an element by `id` selects it, whether the agent or the panel asked, so the panel shows what the agent looked at. Hiding the selected element's kind, or a refresh that removes it, clears the selection.
+- **The panel cannot submit.** Refreshing is an agent request; the panel offers a copyable prompt instead.
+- **`proof_render` stays registered** until stage 4, as the specification allows. Its description tells the agent not to use it for charts.
+
+### Exit test: your checks
+
+Run 1–5 in a PowerShell terminal at the repository root. Run 6–10 in VS Code desktop.
+
+| # | Command or step | Expected |
+| --- | --- | --- |
+| 1 | `npm run test:no-helm` | `pass 82`, `fail 0` |
+| 2 | `npm run test:visual` | `14 passed` |
+| 3 | `npm run ingest -- test/fixtures/rendered/prod/contract.json --hide Secret --inspect k8s/core/Service/namespaced/shop/checkout` | `set_view` shows `"revision": 2` and `"hidden": { "nodes": 1, "edges": 1, … }`. `inspect_graph` shows `"matchLabels": { "app": "checkout" }` with `"pointer": "/spec/selector"` and an outgoing `selects Pods` to the Deployment |
+| 4 | `npm run ingest -- test/fixtures/rendered/prod/contract.json --panel`, then open the printed URL in Edge. In the Outline, type `fixture` in Search, then clear it. Click **Service checkout**, then **selects Pods → Deployment checkout**. Under View, choose Direction **Left to right**, then tick **Secret (1)**. Click **Copy prompt**. | Search shows "1 of 5 resources match." Selected shows `app = checkout` at `/spec/selector/app`, then evidence with `/spec/selector/app` and `/spec/template/metadata/labels/app`. The diagram redraws left to right at revision 2. After ticking Secret: revision 3, "1 resources and 1 relationships hidden", and no Secret in the outline. Copy says "Copied." (or "Selected. Press Ctrl+C") |
+| 5 | Leave step 4 running. In a second PowerShell window: `curl.exe -i -X POST -H "Content-Type: application/json" -d "{}" <panel URL>actions/set_view` (paste the URL from step 4, keeping its trailing `/`) | `HTTP/1.1 403 Forbidden`: a request without the panel's Origin is refused. Press Ctrl+C in the first window afterwards |
+| 6 | Quit VS Code completely and start it again, so its terminals see Helm. Open this folder. In the VS Code terminal run `helm version --short`. | `v4.3.1+gc0d08d0` |
+| 7 | Open a new local Copilot chat with canvases enabled, as in stage 0, and open the Helm Architecture canvas. Ask: *Render the checkout chart in test/fixtures/source with prod values and submit it to the Helm Architecture canvas.* Approve the terminal commands Copilot proposes. | Copilot creates a new `.cache/helm-architecture/<name>/` directory, runs `helm template` (through `cmd /c`), writes `contract.json` last and calls `submit_manifests`. The panel shows revision 1, checkout / prod, 5 resources and 3 relationships. Snapshot → Manifest SHA-256 is `33ca12bcbfd6765a7cc50c0a5b77a8ef810cc4d23c08ba1aae1c5e6d642136cb` |
+| 8 | Ask: *Why does the checkout Service connect to the Deployment?* | Copilot calls `inspect_graph`. Its answer cites selector `app=checkout` at `/spec/selector/app` and the pod label `app=checkout` at `/spec/template/metadata/labels/app`. The panel's Selected section shows the element Copilot inspected, with the same values and pointers |
+| 9 | Ask: *Don't group the diagram by namespace, and lay it out left to right.* | Copilot calls `set_view`. Without reopening the canvas, the panel shows revision 2, View shows Group by **Nothing** and Direction **Left to right**, and the render ID in Snapshot is unchanged |
+| 10 | In the panel, tick **Secret** under Hide kinds (revision 3). Then ask Copilot: *Show all kinds again.* | Copilot calls `set_view` with `hiddenKinds: []`. If it sends revision 2 it gets `STALE_REVISION`, reads the current revision and retries. The panel ends one revision higher with the Secret visible |
+
+| Date | Steps passed | Notes |
+| --- | --- | --- |

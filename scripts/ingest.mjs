@@ -1,24 +1,25 @@
-// Development command: submit contracts to a real canvas instance, the same
-// path the submit_manifests action will use in stage 3, and print each response.
+// Development command: submit contracts to a real canvas instance through the
+// registered actions (the same handlers Copilot calls) and print each response.
 //
 //   npm run ingest -- <contractPath> [<contractPath> ...] [options]
 //
-//   contractPath        relative to the workspace (default: the current directory)
-//   --resources         after each success, list the retained resource IDs
-//   --graph             after each success, list the relationships and diagnostics
-//   --svg <file>        after the last submission, write the current diagram to <file>
-//   --hide <Kind,...>   hide these kinds in the view (for example --hide Secret,ConfigMap)
-//   --panel             keep the instance running and print its panel URL (Ctrl+C to stop)
-//   --workspace <dir>   workspace root (default: the current directory)
+//   contractPath          relative to the workspace (default: the current directory)
+//   --resources           after each success, list the retained resource IDs
+//   --graph               after each success, list the relationships and diagnostics
+//   --hide <Kind,...>     after the submissions, hide these kinds with set_view (for example --hide Secret,ConfigMap)
+//   --inspect <id>        then call inspect_graph with this resource or relationship ID;
+//                         "outline" reads every outline page instead
+//   --svg <file>          finally, write the current diagram to <file>
+//   --panel               keep the instance running and print its panel URL (Ctrl+C to stop)
+//   --workspace <dir>     workspace root (default: the current directory)
 //
-// Responses go to stdout as JSON. Exit code is 0 when every submission succeeded.
+// Responses go to stdout as JSON. Exit code is 0 when every action succeeded.
 
 import { writeFileSync } from "node:fs";
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { normalizeView } from "../.github/extensions/helm-architecture/lib/view.mjs";
 
 const args = process.argv.slice(2);
-const VALUE_FLAGS = new Set(["--svg", "--workspace", "--hide"]);
+const VALUE_FLAGS = new Set(["--svg", "--workspace", "--hide", "--inspect"]);
 const flags = new Map();
 const contracts = [];
 for (let i = 0; i < args.length; i++) {
@@ -28,7 +29,8 @@ for (let i = 0; i < args.length; i++) {
 }
 
 if (!contracts.length) {
-    console.error("Usage: npm run ingest -- <contractPath> [<contractPath> ...] [--resources] [--graph] [--svg <file>] [--hide <Kind,...>] [--panel] [--workspace <dir>]");
+    console.error("Usage: npm run ingest -- <contractPath> [<contractPath> ...] [--resources] [--graph] "
+        + "[--hide <Kind,...>] [--inspect <id|outline>] [--svg <file>] [--panel] [--workspace <dir>]");
     process.exit(2);
 }
 
@@ -37,22 +39,18 @@ const canvas = createCanvasOptions();
 const ctx = { sessionId: "dev", extensionId: "dev", canvasId: "helm-architecture", instanceId: "dev-ingest", session: { workingDirectory: workspace } };
 const { url } = await canvas.options.open(ctx);
 const instance = await canvas.instances.get(ctx.instanceId);
-
-if (flags.has("--hide")) {
-    const { view, error } = normalizeView({ hiddenKinds: String(flags.get("--hide")).split(",").filter(Boolean) });
-    if (error) {
-        console.error(error);
-        process.exit(2);
-    }
-    instance.view = view; // stage 3 replaces this with the set_view action
-}
+const action = (name, input) => canvas.options.actions.find((a) => a.name === name).handler({ ...ctx, actionName: name, input });
 
 let failed = 0;
-for (const contractPath of contracts) {
-    const response = await instance.ingest({ contractPath });
+function show(title, response) {
     if (!response.ok) failed++;
-    console.log(`\n# ${contractPath}  (${Buffer.byteLength(JSON.stringify(response))} bytes)`);
+    console.log(`\n# ${title}  (${Buffer.byteLength(JSON.stringify(response))} bytes)`);
     console.log(JSON.stringify(response, null, 2));
+}
+
+for (const contractPath of contracts) {
+    const response = await action("submit_manifests", { contractPath });
+    show(`submit_manifests ${contractPath}`, response);
     if (!response.ok) continue;
     const snap = instance.activeSnapshot;
     if (flags.has("--resources")) {
@@ -67,6 +65,26 @@ for (const contractPath of contracts) {
         }
         console.log(`Diagnostics (${snap.diagnostics.length}):`);
         for (const d of snap.diagnostics) console.log(`  ${d.severity.toUpperCase()} ${d.code}: ${d.message}${d.pointer ? `  [${d.pointer}]` : ""}`);
+    }
+}
+
+if (flags.has("--hide")) {
+    const changes = { hiddenKinds: String(flags.get("--hide")).split(",").filter(Boolean) };
+    show(`set_view ${JSON.stringify(changes)}`, await action("set_view", { expectedRevision: instance.revision, changes }));
+}
+
+if (flags.has("--inspect")) {
+    const target = String(flags.get("--inspect"));
+    const renderId = instance.activeRenderId ?? "r-0000000000000000";
+    if (target === "outline") {
+        let cursor;
+        do {
+            const response = await action("inspect_graph", { renderId, ...(cursor ? { cursor } : {}) });
+            show("inspect_graph (outline page)", response);
+            cursor = response.nextCursor;
+        } while (cursor);
+    } else {
+        show(`inspect_graph ${target}`, await action("inspect_graph", { renderId, id: target }));
     }
 }
 

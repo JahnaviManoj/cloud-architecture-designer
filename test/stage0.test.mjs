@@ -57,10 +57,11 @@ const svgTexts = (svg) => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((
 
 // --- Canvas declaration -----------------------------------------------------
 
-test("declares one canvas with only the temporary proof action", () => {
+test("declares one canvas; the temporary proof action is still registered", () => {
     const c = newCanvas();
     assert.equal(c.options.id, "helm-architecture");
-    assert.deepEqual(c.options.actions.map((a) => a.name), ["proof_render"]);
+    // Stage 3 adds the first three production actions; proof_render goes in stage 4.
+    assert.deepEqual(c.options.actions.map((a) => a.name), ["submit_manifests", "inspect_graph", "set_view", "proof_render"]);
     for (const a of c.options.actions) {
         assert.ok(!a.name.startsWith("canvas."), "canvas. prefix is reserved");
         assert.equal(a.inputSchema.additionalProperties, false);

@@ -1,9 +1,14 @@
 // Panel: polls this instance's state and redraws when its event counter moves.
 // All URLs are relative, so they stay under this instance's /s/<token>/ path.
+//
+// Inspection and view changes go to actions/<name> on the loopback server,
+// which calls the same handlers as Copilot's inspect_graph and set_view.
 
 const POLL_MS = 700;
 const $ = (id) => document.getElementById(id);
 let lastEvents = -1;
+let current = null;
+let stopped = false;
 
 const STATUS_TEXT = {
     idle: "Waiting for a render.",
@@ -12,14 +17,19 @@ const STATUS_TEXT = {
     failed: "The last request failed.",
 };
 
+// --- Small DOM helpers ---------------------------------------------------------
+
+function el(tag, { className, text, attrs } = {}, children = []) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    for (const [k, v] of Object.entries(attrs ?? {})) node.setAttribute(k, v);
+    node.append(...children);
+    return node;
+}
+
 function fact(term, value) {
-    const row = document.createElement("div");
-    const dt = document.createElement("dt");
-    const dd = document.createElement("dd");
-    dt.textContent = term;
-    dd.textContent = value ?? "unknown";
-    row.append(dt, dd);
-    return row;
+    return el("div", {}, [el("dt", { text: term }), el("dd", { text: value ?? "unknown" })]);
 }
 
 function setStatus(state, text) {
@@ -29,10 +39,7 @@ function setStatus(state, text) {
 }
 
 function listItem(text, className) {
-    const li = document.createElement("li");
-    li.textContent = text;
-    if (className) li.className = className;
-    return li;
+    return el("li", { text, className });
 }
 
 function describeDiagnostic(d) {
@@ -52,6 +59,32 @@ function modeText(p) {
     if (p.mode === "client") return "Declared, client-rendered configuration. It shows what was declared, not what is running in a cluster.";
     return "Declared configuration; the producer did not say how it was rendered.";
 }
+
+// --- Actions (same handlers as Copilot) --------------------------------------------
+
+async function act(name, input) {
+    let body = null;
+    try {
+        const res = await fetch(`actions/${name}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(input),
+            cache: "no-store",
+        });
+        body = await res.json();
+    } catch {
+        body = { ok: false, code: "DISCONNECTED", message: "The panel's server did not answer." };
+    }
+    await refresh();
+    return body;
+}
+
+function selectElement(id) {
+    if (!current?.renderId) return;
+    act("inspect_graph", { renderId: current.renderId, id });
+}
+
+// --- Snapshot ----------------------------------------------------------------------
 
 function renderSnapshot(s) {
     const snap = s.snapshot;
@@ -81,6 +114,7 @@ function renderSnapshot(s) {
         fact("Render ID", snap.renderId),
         fact("Contract", snap.contractPath),
     );
+    if ($("refresh-prompt").value !== s.refreshPrompt) $("refresh-prompt").value = s.refreshPrompt ?? "";
     $("resources-summary").textContent = `Resources (${snap.resources.length})`;
     $("resources").replaceChildren(...snap.resources.map((r) => listItem(
         `${r.id}${r.hook ? `  [hook: ${r.hook.join(", ")}]` : ""}${r.template ? `  ← ${r.template}` : ""}`,
@@ -89,47 +123,22 @@ function renderSnapshot(s) {
     $("diagnostics").replaceChildren(...snap.diagnostics.map((d) => listItem(describeDiagnostic(d), `sev-${d.severity}`)));
 }
 
+$("copy-prompt").addEventListener("click", async () => {
+    const box = $("refresh-prompt");
+    try {
+        await navigator.clipboard.writeText(box.value);
+        $("copy-message").textContent = "Copied.";
+    } catch {
+        // Clipboard access can be blocked inside the host; leave the text selected instead.
+        box.focus();
+        box.select();
+        $("copy-message").textContent = "Selected. Press Ctrl+C (or Cmd+C) to copy.";
+    }
+});
+
+// --- Diagram -------------------------------------------------------------------------
+
 const LINE_TEXT = { solid: "Solid line", dashed: "Dashed line", dotted: "Dotted line" };
-
-function outlineEntry(r) {
-    const li = document.createElement("li");
-    const head = document.createElement("span");
-    head.className = "outline-node";
-    head.textContent = `${r.kind} ${r.name}${r.hook ? ` (hook: ${r.hook.join(", ")})` : ""}`;
-    head.title = r.id;
-    li.append(head);
-    const rels = [
-        ...r.outgoing.map((e) => `${e.label} → ${e.name}`),
-        ...r.incoming.map((e) => `← ${e.label} from ${e.name}`),
-    ];
-    if (rels.length) {
-        const ul = document.createElement("ul");
-        ul.append(...rels.map((t) => listItem(t)));
-        li.append(ul);
-    }
-    return li;
-}
-
-function renderOutline(outline) {
-    const parts = [];
-    for (const group of outline.groups) {
-        const h = document.createElement("h3");
-        h.textContent = group.label;
-        const ul = document.createElement("ul");
-        ul.className = "list";
-        ul.append(...group.resources.map(outlineEntry));
-        parts.push(h, ul);
-        if (group.hooks.length) {
-            const hh = document.createElement("h4");
-            hh.textContent = "Helm hooks";
-            const hl = document.createElement("ul");
-            hl.className = "list";
-            hl.append(...group.hooks.map(outlineEntry));
-            parts.push(hh, hl);
-        }
-    }
-    return parts;
-}
 
 function renderDiagram(s) {
     const img = $("diagram");
@@ -138,7 +147,8 @@ function renderDiagram(s) {
     $("diagram-tools").hidden = !good;
     if (!good) return;
 
-    img.src = `diagram.svg?rev=${good.revision}`;
+    const src = `diagram.svg?rev=${good.revision}`;
+    if (img.getAttribute("src") !== src) img.src = src;
     img.hidden = false;
     if (good.kind === "proof") {
         img.alt = `Deployment icon labelled ${good.label}, revision ${good.revision}`;
@@ -155,15 +165,11 @@ function renderDiagram(s) {
 
     const legend = $("legend");
     legend.hidden = !d;
-    $("outline-details").hidden = !d;
     if (!d) return;
     legend.replaceChildren(
         ...d.legend.entries.map((x) => listItem(`${LINE_TEXT[x.line]}: ${x.labels.join(", ")}`, `line-${x.line}`)),
         ...(d.legend.hidden ? [listItem(d.legend.hidden)] : []),
     );
-    const count = d.outline.groups.reduce((n, g) => n + g.resources.length + g.hooks.length, 0);
-    $("outline-summary").textContent = `Outline (${count} resources, same as the image)`;
-    $("outline").replaceChildren(...renderOutline(d.outline));
 }
 
 // Fit-to-width by default; the button shows the image at its native size in a scrollable frame.
@@ -173,7 +179,237 @@ $("zoom").addEventListener("click", () => {
     $("zoom").textContent = native ? "Fit to width" : "Show at native size";
 });
 
+// --- View controls ---------------------------------------------------------------------
+
+let kindKey = "";
+
+function renderView(s) {
+    const d = s.diagram;
+    $("view-section").hidden = !d || !s.snapshot;
+    if (!d || !s.snapshot) return;
+    const ready = s.status === "ready";
+    $("view-controls").disabled = !ready;
+    $("view-group").value = s.view.groupBy;
+    $("view-direction").value = s.view.direction;
+
+    // Every kind in the snapshot, plus hidden kinds it does not contain.
+    const kinds = [...new Set([...Object.keys(s.snapshot.counts.byKind), ...s.view.hiddenKinds])].sort();
+    const key = kinds.join(",");
+    if (key !== kindKey) {
+        kindKey = key;
+        $("view-kinds").replaceChildren(...kinds.map((kind) => {
+            const box = el("input", { attrs: { type: "checkbox", value: kind } });
+            box.addEventListener("change", () => changeView({ hiddenKinds: checkedKinds() }));
+            const count = s.snapshot.counts.byKind[kind] ?? 0;
+            return el("label", { className: "kind" }, [box, ` ${kind} (${count})`]);
+        }));
+    }
+    for (const box of $("view-kinds").querySelectorAll("input")) box.checked = s.view.hiddenKinds.includes(box.value);
+    const message = $("view-message");
+    if (!ready) {
+        message.textContent = "The view can change once a submission is ready.";
+        message.dataset.kind = "wait";
+    } else if (message.dataset.kind === "wait") {
+        message.textContent = "";
+        message.dataset.kind = "";
+    }
+}
+
+const checkedKinds = () => [...$("view-kinds").querySelectorAll("input:checked")].map((b) => b.value);
+
+async function changeView(changes) {
+    if (!current) return;
+    const message = $("view-message");
+    message.textContent = "Updating the view…";
+    const res = await act("set_view", { expectedRevision: current.revision, changes });
+    if (res.ok) {
+        message.textContent = res.changed ? `View updated: revision ${res.revision}.` : "The view already looks like that.";
+    } else if (res.code === "STALE_REVISION") {
+        message.textContent = "The diagram changed meanwhile (perhaps from Copilot), so this change was not applied. The controls now show the current view; try again.";
+    } else {
+        message.textContent = `${res.code}: ${res.message}`;
+    }
+    message.dataset.kind = "";
+    render(current); // put the controls back in line with the actual view
+}
+
+$("view-group").addEventListener("change", (e) => changeView({ groupBy: e.target.value }));
+$("view-direction").addEventListener("change", (e) => changeView({ direction: e.target.value }));
+
+// --- Outline ---------------------------------------------------------------------------
+
+function elementButton(text, id, className) {
+    const button = el("button", { className: `link ${className ?? ""}`.trim(), text, attrs: { type: "button", "data-id": id } });
+    button.addEventListener("click", () => selectElement(id));
+    return button;
+}
+
+function matches(r, query) {
+    if (!query) return true;
+    const hay = [r.kind, r.name, r.namespace ?? "", r.id,
+        ...r.outgoing.map((e) => `${e.label} ${e.name}`), ...r.incoming.map((e) => `${e.label} ${e.name}`)].join(" ").toLowerCase();
+    return query.split(/\s+/).every((word) => hay.includes(word));
+}
+
+function outlineEntry(r) {
+    const li = el("li", { attrs: { "data-resource": r.id } });
+    li.append(elementButton(`${r.kind} ${r.name}${r.hook ? ` (hook: ${r.hook.join(", ")})` : ""}`, r.id, "outline-node"));
+    const rels = [
+        ...r.outgoing.map((e) => elementButton(`${e.label} → ${e.name}`, e.edgeId)),
+        ...r.incoming.map((e) => elementButton(`← ${e.label} from ${e.name}`, e.edgeId)),
+    ];
+    if (rels.length) li.append(el("ul", {}, rels.map((b) => el("li", {}, [b]))));
+    return li;
+}
+
+function renderOutline(s) {
+    const d = s.diagram;
+    $("outline-section").hidden = !d;
+    if (!d) return;
+    const query = $("outline-search").value.trim().toLowerCase();
+    const parts = [];
+    let total = 0;
+    let shown = 0;
+    for (const group of d.outline.groups) {
+        const sections = [["", group.resources], ["Helm hooks", group.hooks]];
+        const groupParts = [];
+        for (const [title, list] of sections) {
+            total += list.length;
+            const visible = list.filter((r) => matches(r, query));
+            shown += visible.length;
+            if (!visible.length) continue;
+            if (title) groupParts.push(el("h4", { text: title }));
+            groupParts.push(el("ul", { className: "list" }, visible.map(outlineEntry)));
+        }
+        if (groupParts.length) parts.push(el("h3", { text: group.label }), ...groupParts);
+    }
+    $("outline").replaceChildren(...parts);
+    $("outline-count").textContent = query
+        ? `${shown} of ${total} resources match.`
+        : `${total} resources, the same as the image.`;
+    markSelected(s);
+}
+
+function markSelected(s) {
+    const id = s.selection?.detail?.id ?? null;
+    for (const b of $("outline").querySelectorAll("button[data-id]")) {
+        const on = b.dataset.id === id;
+        b.classList.toggle("selected", on);
+        if (on) b.setAttribute("aria-current", "true");
+        else b.removeAttribute("aria-current");
+    }
+}
+
+$("outline-search").addEventListener("input", () => current && renderOutline(current));
+
+// --- Selection -------------------------------------------------------------------------
+
+const mono = (text) => el("code", { text });
+
+function evidenceItem(ev, byId) {
+    const owner = byId(ev.objectId);
+    return el("li", {}, [
+        el("span", { text: `${ev.field}${ev.value !== undefined ? ` = ${ev.value}` : ""}` }),
+        el("br"),
+        mono(ev.pointer),
+        el("span", { className: "muted", text: ` in ${owner}${ev.template ? ` · template ${ev.template}` : ""}` }),
+    ]);
+}
+
+function pairsList(entries, basePointer, token) {
+    return el("ul", { className: "list" }, entries.map(([k, v]) => el("li", {}, [
+        el("span", { text: `${k} = ${v}  ` }), mono(`${basePointer}/${token(k)}`),
+    ])));
+}
+
+const pointerToken = (k) => String(k).replace(/~/g, "~0").replace(/\//g, "~1");
+
+function resourceDetail(d) {
+    const parts = [];
+    const a = d.attributes ?? {};
+    parts.push(el("dl", { className: "facts" }, [
+        fact("ID", d.id),
+        fact("Namespace", d.namespace ?? "none (cluster-scoped or unknown)"),
+        fact("API", `${d.group === "core" ? "" : `${d.group}/`}${d.version ?? ""}`),
+        fact("Template", d.sources?.[0]?.template ?? "not recorded"),
+        ...(d.hook ? [fact("Helm hook", d.hook.join(", ") || "(no events)")] : []),
+        ...(a.replicas ? [fact("Replicas", `${a.replicas.value} (${a.replicas.pointer})`)] : []),
+    ]));
+    if (a.selector) {
+        const pairs = Object.entries(a.selector.matchLabels);
+        parts.push(el("h4", { text: `Selector (${a.selector.pointer})` }),
+            pairs.length ? pairsList(pairs, a.selector.pointer, pointerToken) : el("p", { className: "muted", text: "Empty: no Pods are inferred." }));
+    }
+    if (a.podTemplate) {
+        const pairs = Object.entries(a.podTemplate.labels);
+        parts.push(el("h4", { text: `Pod template labels (${a.podTemplate.labelsPointer})` }),
+            pairs.length ? pairsList(pairs, a.podTemplate.labelsPointer, pointerToken) : el("p", { className: "muted", text: "None kept." }),
+            el("p", { className: "muted small", text: a.podTemplate.labelsNote }));
+    }
+    if (a.ports?.length) {
+        parts.push(el("h4", { text: "Ports" }), el("ul", { className: "list" }, a.ports.map((p) => el("li", {}, [
+            el("span", { text: `${p.name ?? "(unnamed)"} ${p.port ?? "?"} → ${p.targetPort ?? "?"} ${p.protocol ?? ""}  ` }), mono(p.pointer),
+        ]))));
+    }
+    if (a.backends?.length) {
+        parts.push(el("h4", { text: "Backends" }), el("ul", { className: "list" }, a.backends.map((b) => el("li", {}, [
+            el("span", { text: `Service ${b.service}${b.port ? ` port ${b.port.number ?? b.port.name}` : ""}  ` }), mono(b.pointer),
+        ]))));
+    }
+    if (a.references?.length) {
+        const kind = { configMap: "ConfigMap", secret: "Secret", persistentVolumeClaim: "PersistentVolumeClaim" };
+        parts.push(el("h4", { text: "References" }), el("ul", { className: "list" }, a.references.map((r) => el("li", {}, [
+            el("span", { text: `${kind[r.type] ?? r.type} ${r.name}  ` }), mono(r.pointer),
+        ]))));
+    }
+    const rels = [
+        ...d.outgoing.map((e) => elementButton(`${e.label} → ${e.resource.kind ?? ""} ${e.resource.name ?? e.resource.id}${e.visible ? "" : " (hidden)"}`, e.id)),
+        ...d.incoming.map((e) => elementButton(`← ${e.label} from ${e.resource.kind ?? ""} ${e.resource.name ?? e.resource.id}${e.visible ? "" : " (hidden)"}`, e.id)),
+    ];
+    parts.push(el("h4", { text: `Relationships (${rels.length})` }),
+        rels.length ? el("ul", { className: "list" }, rels.map((b) => el("li", {}, [b]))) : el("p", { className: "muted", text: "None." }));
+    if (d.diagnostics?.length) {
+        parts.push(el("h4", { text: "Diagnostics" }), el("ul", { className: "list" }, d.diagnostics.map((x) => listItem(describeDiagnostic(x), `sev-${x.severity}`))));
+    }
+    return parts;
+}
+
+function edgeDetail(d, byId) {
+    return [
+        el("p", { text: d.meaning }),
+        el("ul", { className: "list" }, [
+            el("li", {}, [el("span", { text: "From " }), elementButton(`${d.from.kind} ${d.from.name}`, d.from.id)]),
+            el("li", {}, [el("span", { text: "To " }), elementButton(`${d.to.kind} ${d.to.name}`, d.to.id)]),
+        ]),
+        el("h4", { text: `Evidence (${d.evidence.length})` }),
+        el("ul", { className: "list evidence" }, d.evidence.map((ev) => evidenceItem(ev, byId))),
+    ];
+}
+
+function renderSelection(s) {
+    const sel = s.selection;
+    $("selection-section").hidden = !sel;
+    if (!sel) {
+        $("selection").replaceChildren();
+        return;
+    }
+    const d = sel.detail;
+    const names = new Map((s.snapshot?.resources ?? []).map((r) => [r.id, `${r.kind} ${r.name}`]));
+    const byId = (id) => names.get(id) ?? id;
+    const title = d.entry === "resource" ? `${d.kind} ${d.name}` : `${d.from.kind} ${d.from.name} ${d.label} ${d.to.kind} ${d.to.name}`;
+    $("selection").replaceChildren(
+        el("h3", { text: title }),
+        ...(d.visible ? [] : [el("p", { className: "note", text: "Hidden in the current view. Shown here because it was selected explicitly." })]),
+        ...(d.entry === "resource" ? resourceDetail(d) : edgeDetail(d, byId)),
+    );
+}
+
+$("clear-selection").addEventListener("click", () => act("clear_selection", {}));
+
+// --- Whole panel -----------------------------------------------------------------------
+
 function render(s) {
+    current = s;
     let text = STATUS_TEXT[s.status] ?? s.status;
     if (s.status === "ready") text = `Ready at revision ${s.revision}.`;
     if (s.status === "failed" && s.snapshot) text += ` The snapshot below is from revision ${s.snapshot.activatedAtRevision}, before the failure.`;
@@ -183,7 +419,10 @@ function render(s) {
     renderSnapshot(s);
     const errorDiagnostics = s.errorDiagnostics ?? [];
     $("error-diagnostics-section").hidden = !(s.status === "failed" && errorDiagnostics.length);
-    $("error-diagnostics").replaceChildren(...errorDiagnostics.map((d) => listItem(describeDiagnostic(d), `sev-${d.severity}`)));
+    $("error-diagnostics").replaceChildren(
+        ...errorDiagnostics.map((d) => listItem(describeDiagnostic(d), `sev-${d.severity}`)),
+        ...(s.errorDetailsPath ? [listItem(`Complete list: ${s.errorDetailsPath}`, "muted")] : []),
+    );
 
     const error = $("error");
     error.hidden = !s.error;
@@ -196,17 +435,21 @@ function render(s) {
         : "Missing";
 
     renderDiagram(s);
+    renderView(s);
+    renderOutline(s);
+    renderSelection(s);
 
-    const env = $("environment");
-    env.replaceChildren(
+    $("environment").replaceChildren(
         fact("Node.js", s.environment.node),
         fact("Platform", s.environment.platform),
-        fact("Working directory", s.environment.workingDirectory),
+        fact("Workspace root (session working directory)", s.workspaceRoot ?? "none"),
+        fact("Report files", s.reportsDirectory ?? "none written yet"),
         fact("Copilot SDK path", s.environment.sdkPath),
     );
 }
 
-async function poll() {
+async function refresh() {
+    if (stopped) return;
     try {
         const res = await fetch("state.json", { cache: "no-store" });
         if (!res.ok) throw new Error(String(res.status));
@@ -216,10 +459,15 @@ async function poll() {
             render(state);
         }
     } catch {
+        stopped = true;
         setStatus("disconnected", "Disconnected: this panel's server has stopped. Close and reopen the canvas.");
-        return; // stop polling
+        $("view-controls").disabled = true;
     }
-    setTimeout(poll, POLL_MS);
+}
+
+async function poll() {
+    await refresh();
+    if (!stopped) setTimeout(poll, POLL_MS);
 }
 
 poll();

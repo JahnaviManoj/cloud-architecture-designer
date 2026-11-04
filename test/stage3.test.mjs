@@ -1,0 +1,707 @@
+// Stage 3 tests: the registered actions (submit_manifests, inspect_graph,
+// set_view), shared handlers for the panel and the agent, render IDs and
+// revisions, stale requests, report files, the panel's POST endpoint,
+// instance isolation and cleanup.
+// Run with `npm test`. No Copilot host, Helm or network is required.
+
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { request } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
+import { PANEL_ACTIONS, refreshPrompt } from "../.github/extensions/helm-architecture/lib/instance.mjs";
+import { MAX_SUBMIT_RESPONSE_BYTES } from "../.github/extensions/helm-architecture/lib/ingest.mjs";
+import { MAX_DETAIL_RESPONSE_BYTES, PAGE_SIZE } from "../.github/extensions/helm-architecture/lib/inspect.mjs";
+import { edgeId } from "../.github/extensions/helm-architecture/lib/graph.mjs";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const FIX = "test/fixtures";
+const SENTINELS = [/HELM_ARCH_SENTINEL_9f2c41/, /SEVMTV9BUkNIX1NFTlRJTkVMXzlmMmM0MQ/];
+
+const ID = {
+    deploy: "k8s/apps/Deployment/namespaced/shop/checkout",
+    cm: "k8s/core/ConfigMap/namespaced/shop/fixture-info",
+    secret: "k8s/core/Secret/namespaced/shop/checkout",
+    svc: "k8s/core/Service/namespaced/shop/checkout",
+    ing: "k8s/networking.k8s.io/Ingress/namespaced/shop/checkout",
+};
+const SELECTS = edgeId(ID.svc, "selects_pods", ID.deploy);
+const USES_SECRET = edgeId(ID.deploy, "uses_secret", ID.secret);
+const ROUTES = edgeId(ID.ing, "routes_to", ID.svc);
+
+// --- Harness -------------------------------------------------------------------
+
+const canvases = [];
+const temps = [];
+after(async () => {
+    await Promise.all(canvases.map((c) => c.closeAll()));
+    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
+
+let nextId = 1;
+/** Opens an instance and returns helpers that go through the registered action handlers, as Copilot does. */
+async function open(workspace = ROOT, canvas) {
+    const c = canvas ?? createCanvasOptions();
+    if (!canvas) canvases.push(c);
+    const instanceId = `s3-${nextId++}`;
+    const ctx = { sessionId: "test", extensionId: "test", canvasId: "helm-architecture", instanceId, session: { workingDirectory: workspace } };
+    const { url } = await c.options.open(ctx);
+    const call = (name, input) => c.options.actions.find((a) => a.name === name).handler({ ...ctx, actionName: name, input });
+    return { canvas: c, ctx, url, call, instance: await c.instances.get(instanceId) };
+}
+
+const submit = (h, path) => h.call("submit_manifests", { contractPath: path });
+const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
+
+function tempWorkspace() {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-s3-")));
+    temps.push(dir);
+    return dir;
+}
+
+const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+
+/** Writes manifests.yaml and contract.json (contract last) under <ws>/<dir>. Returns the contract path. */
+function writeSubmission(ws, dir, manifest, provenanceOverrides = {}, extraContract = {}) {
+    const abs = join(ws, dir);
+    mkdirSync(abs, { recursive: true });
+    const b = Buffer.from(manifest, "utf8");
+    writeFileSync(join(abs, "manifests.yaml"), b);
+    writeFileSync(join(abs, "contract.json"), JSON.stringify({
+        schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: sha256(b),
+        provenance: {
+            producer: "helm", producerVersion: "v4.3.1", chart: "charts/big", release: "big", profile: "test", namespace: "shop",
+            values: ["values/a.yaml"], sourceRevision: null, generatedAt: "2026-11-01T12:00:00Z", mode: "client", ...provenanceOverrides,
+        },
+        ...extraContract,
+    }));
+    return `${dir}/contract.json`;
+}
+
+const SECRET_DOC = "apiVersion: v1\nkind: Secret\nmetadata:\n  name: token\nstringData:\n  apiToken: HELM_ARCH_SENTINEL_9f2c41\n";
+
+/** One Service selecting `count` Deployments on `keys` labels; names padded to `nameLength`. */
+function wideManifest({ count = 40, keys = 13, nameLength = 20 } = {}) {
+    const labels = Array.from({ length: keys }, (_, i) => `k${i}: v${i}`);
+    const docs = [SECRET_DOC, [
+        "apiVersion: v1", "kind: Service", "metadata:", "  name: front", "spec:", "  selector:",
+        ...labels.map((l) => `    ${l}`), "  ports:", "  - port: 80",
+    ].join("\n")];
+    for (let i = 0; i < count; i++) {
+        const name = `d-${String(i).padStart(2, "0")}-`.padEnd(nameLength, "x");
+        docs.push([
+            "apiVersion: apps/v1", "kind: Deployment", "metadata:", `  name: ${name}`, "spec:", "  template:", "    metadata:", "      labels:",
+            ...labels.map((l) => `        ${l}`), "    spec:", "      containers:", "      - name: app", "        image: example",
+            "        env:", "        - name: TOKEN", "          value: HELM_ARCH_SENTINEL_9f2c41",
+            "        envFrom:", "        - secretRef:", "            name: token",
+        ].join("\n"));
+    }
+    return docs.join("\n---\n") + "\n";
+}
+
+/** `count` Services without selectors: one SELECTORLESS_SERVICE diagnostic each. */
+function selectorlessManifest(count) {
+    return [SECRET_DOC, ...Array.from({ length: count }, (_, i) =>
+        `apiVersion: v1\nkind: Service\nmetadata:\n  name: s-${String(i).padStart(2, "0")}\nspec:\n  ports:\n  - port: 80\n`)].join("---\n");
+}
+
+function http(url, { method = "GET", path = "", headers = {}, body } = {}) {
+    const u = new URL(path, url);
+    return new Promise((resolveReq, reject) => {
+        const sent = Object.fromEntries(Object.entries(headers).filter(([, v]) => v !== undefined));
+        const req = request({ hostname: u.hostname, port: u.port, path: u.pathname, method, headers: sent, agent: false }, (res) => {
+            const chunks = [];
+            res.on("data", (c) => chunks.push(c));
+            res.on("end", () => {
+                const text = Buffer.concat(chunks).toString("utf8");
+                let json = null;
+                try { json = JSON.parse(text); } catch { /* not JSON */ }
+                resolveReq({ status: res.statusCode, headers: res.headers, text, json });
+            });
+        });
+        req.on("error", reject);
+        if (body !== undefined) req.write(body);
+        req.end();
+    });
+}
+
+/** A POST as the panel sends it: same origin, JSON body. */
+function panelPost(url, name, input, headerOverrides = {}) {
+    const origin = new URL(url).origin;
+    const body = typeof input === "string" ? input : JSON.stringify(input);
+    return http(url, {
+        method: "POST", path: `actions/${name}`, body,
+        headers: { Origin: origin, "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin", "Content-Length": Buffer.byteLength(body), ...headerOverrides },
+    });
+}
+
+const state = async (url) => (await http(url, { path: "state.json" })).json;
+const assertNoSentinel = (label, text) => {
+    for (const s of SENTINELS) assert.doesNotMatch(text, s, `${label} leaked the sentinel`);
+};
+
+// --- Action declarations ---------------------------------------------------------------
+
+test("submit_manifests, inspect_graph and set_view are registered with strict schemas", () => {
+    const c = createCanvasOptions();
+    canvases.push(c);
+    const byName = Object.fromEntries(c.options.actions.map((a) => [a.name, a]));
+    assert.deepEqual(byName.submit_manifests.inputSchema.required, ["contractPath"]);
+    assert.deepEqual(Object.keys(byName.submit_manifests.inputSchema.properties), ["contractPath"]);
+    assert.deepEqual(byName.inspect_graph.inputSchema.required, ["renderId"]);
+    assert.deepEqual(Object.keys(byName.inspect_graph.inputSchema.properties), ["renderId", "id", "cursor"]);
+    assert.deepEqual(byName.set_view.inputSchema.required, ["expectedRevision", "changes"]);
+    const changes = byName.set_view.inputSchema.properties.changes;
+    assert.equal(changes.additionalProperties, false);
+    assert.deepEqual(changes.properties.groupBy.enum, ["namespace", "none"]);
+    assert.deepEqual(changes.properties.direction.enum, ["TB", "LR"]);
+    for (const a of c.options.actions) {
+        assert.equal(a.inputSchema.additionalProperties, false, `${a.name} rejects unexpected properties`);
+        for (const key of Object.keys(a.inputSchema.properties)) assert.ok(!/instance/i.test(key), "no caller-supplied instance identity");
+        assert.ok(a.description.length > 80 && a.description.length < 2000, `${a.name} has a usable description`);
+    }
+    // The submit description carries the agent workflow: fresh directory, exit status, digest, contract last.
+    for (const phrase of ["NEW directory", "exited with status 0", "SHA-256", "contract.json LAST", "contractPath"]) {
+        assert.ok(byName.submit_manifests.description.includes(phrase), phrase);
+    }
+    assert.ok(byName.inspect_graph.description.includes("/spec/selector/app"));
+    assert.ok(!PANEL_ACTIONS.has("submit_manifests"), "the panel cannot submit; refreshing is an agent request");
+});
+
+test("actions need an open instance; inputs cannot name one", async () => {
+    const c = createCanvasOptions();
+    canvases.push(c);
+    const res = await c.options.actions[0].handler({ instanceId: "never-opened", input: { contractPath: "x" } });
+    assert.equal(res.code, "NO_INSTANCE");
+    assert.equal(res.ok, false);
+
+    const h = await open();
+    const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const bad = await h.call("inspect_graph", { renderId: r.renderId, instanceId: "other" });
+    assert.equal(bad.code, "INVALID_INPUT");
+    assert.match(bad.message, /Unexpected properties: instanceId/);
+});
+
+// --- submit_manifests ------------------------------------------------------------------------
+
+test("submit is path-only and returns bounded metadata under 4 KiB", async () => {
+    const h = await open();
+    const before = await h.call("inspect_graph", { renderId: "r-0000000000000000" });
+    assert.equal(before.code, "UNKNOWN_SNAPSHOT");
+    assert.equal(before.renderId, null);
+    assert.equal(before.revision, 0);
+    assert.equal(before.state, "idle");
+
+    const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(bytes(r) < MAX_SUBMIT_RESPONSE_BYTES, `${bytes(r)} bytes`);
+    assert.match(r.renderId, /^r-[0-9a-f]{16}$/);
+    assert.equal(r.revision, 1);
+    assert.equal(r.profile, "prod");
+    assert.deepEqual({ nodes: r.counts.nodes, edges: r.counts.edges }, { nodes: 5, edges: 3 });
+    assert.equal(r.manifestSha256, sha256(readFileSync(join(ROOT, FIX, "rendered/prod/manifests.yaml"))));
+    for (const key of ["svg", "resources", "edges", "provenance"]) assert.ok(!(key in r), `no ${key} in the response`);
+
+    for (const input of [{}, { contractPath: 7 }, { contractPath: "a", extra: 1 }, { contractPath: "C:\\abs\\contract.json" }]) {
+        const bad = await h.call("submit_manifests", input);
+        assert.equal(bad.code, "INVALID_INPUT", JSON.stringify(input));
+    }
+    // A rejected submission leaves the active render as it was.
+    assert.equal((await state(h.url)).renderId, r.renderId);
+});
+
+test("an older overlapping submission is superseded; the newest one is installed", async () => {
+    const h = await open();
+    const [a, b] = await Promise.all([
+        submit(h, `${FIX}/rendered/staging/contract.json`),
+        submit(h, `${FIX}/rendered/prod/contract.json`),
+    ]);
+    assert.equal(a.code, "SUPERSEDED");
+    assert.equal(b.ok, true);
+    const s = await state(h.url);
+    assert.equal(s.renderId, b.renderId);
+    assert.equal(s.revision, 1);
+    assert.equal(s.snapshot.provenance.profile, "prod");
+});
+
+// --- inspect_graph -----------------------------------------------------------------------------
+
+test("the outline page lists exactly what the image shows, in display order", async () => {
+    const h = await open();
+    const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const page = await h.call("inspect_graph", { renderId: r.renderId });
+    assert.equal(page.ok, true);
+    assert.equal(page.revision, 1);
+    assert.equal(page.nextCursor, null);
+    assert.deepEqual(page.page, { offset: 0, count: 8, total: 8 });
+    assert.deepEqual(page.entries.map((e) => e.id), [ID.deploy, USES_SECRET, ID.cm, ID.secret, ID.svc, SELECTS, ID.ing, ROUTES]);
+    assert.deepEqual(page.totals, { visible: { nodes: 5, edges: 3 }, hidden: { nodes: 0, edges: 0, byKind: {} } });
+
+    // The same resources as the panel's outline and the SVG.
+    const s = await state(h.url);
+    const outlineIds = s.diagram.outline.groups.flatMap((g) => [...g.resources, ...g.hooks]).map((x) => x.id);
+    assert.deepEqual(page.entries.filter((e) => e.entry === "resource").map((e) => e.id), outlineIds);
+    assert.ok(bytes(page) <= MAX_DETAIL_RESPONSE_BYTES);
+});
+
+test("exit test: why the Service connects to the Deployment, with the evidence the panel shows", async () => {
+    const h = await open();
+    const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
+
+    const svc = await h.call("inspect_graph", { renderId: r.renderId, id: ID.svc });
+    assert.equal(svc.ok, true);
+    assert.equal(svc.selected, ID.svc);
+    assert.deepEqual(svc.detail.attributes.selector, { pointer: "/spec/selector", matchLabels: { app: "checkout" } });
+    assert.deepEqual(svc.detail.outgoing.map((e) => [e.id, e.resource.id]), [[SELECTS, ID.deploy]]);
+    assert.deepEqual(svc.detail.incoming.map((e) => e.id), [ROUTES]);
+    assert.equal(svc.detail.sources[0].template, "checkout/templates/service.yaml");
+
+    const edge = await h.call("inspect_graph", { renderId: r.renderId, id: SELECTS });
+    assert.equal(edge.detail.type, "selects_pods");
+    assert.match(edge.detail.meaning, /not observed traffic/);
+    assert.deepEqual(edge.detail.evidence.map((e) => [e.objectId, e.pointer, e.field, e.value]), [
+        [ID.deploy, "/spec/template/metadata/labels/app", "pod label app", "checkout"],
+        [ID.svc, "/spec/selector/app", "selector app", "checkout"],
+    ]);
+
+    // The panel shows the same element and the same evidence (its complete form).
+    const s = await state(h.url);
+    assert.equal(s.selection.detail.id, SELECTS);
+    assert.deepEqual(s.selection.detail.evidence, edge.detail.evidence);
+
+    const deploy = await h.call("inspect_graph", { renderId: r.renderId, id: ID.deploy });
+    assert.deepEqual(deploy.detail.attributes.podTemplate.labels, { app: "checkout" });
+    assert.equal(deploy.detail.attributes.podTemplate.labelsPointer, "/spec/template/metadata/labels");
+    assert.match(deploy.detail.attributes.podTemplate.labelsNote, /selector/);
+    assert.deepEqual(deploy.detail.attributes.replicas, { value: 3, pointer: "/spec/replicas" });
+});
+
+test("inspect accepts only the active render ID, known IDs and its own cursors", async () => {
+    const h = await open();
+    const first = await submit(h, `${FIX}/rendered/staging/contract.json`);
+    const second = await submit(h, `${FIX}/rendered/prod/contract.json`);
+
+    const stale = await h.call("inspect_graph", { renderId: first.renderId });
+    assert.equal(stale.code, "STALE_RENDER");
+    assert.ok(stale.hint.includes(second.renderId));
+    assert.equal((await h.call("inspect_graph", { renderId: "r-0123456789abcdef" })).code, "UNKNOWN_SNAPSHOT");
+    assert.equal((await h.call("inspect_graph", { renderId: "latest" })).code, "INVALID_INPUT");
+    assert.equal((await h.call("inspect_graph", { renderId: second.renderId, id: "k8s/core/Service/namespaced/shop/nope" })).code, "UNKNOWN_ID");
+    assert.equal((await h.call("inspect_graph", { renderId: second.renderId, id: ID.svc, cursor: "c1.x.y" })).code, "INVALID_INPUT");
+    assert.equal((await h.call("inspect_graph", { renderId: second.renderId, cursor: "c1.e30.AAAAAAAAAAAAAAAAAAAAAA" })).code, "INVALID_INPUT");
+});
+
+test("outline pages hold 25 entries; cursors are bound to the render ID and revision", async () => {
+    const ws = tempWorkspace();
+    const h = await open(ws);
+    const r = await submit(h, writeSubmission(ws, "sub", wideManifest({ count: 30, keys: 1 })));
+    assert.equal(r.ok, true, JSON.stringify(r));
+
+    const seen = [];
+    let page = await h.call("inspect_graph", { renderId: r.renderId });
+    const firstCursor = page.nextCursor;
+    for (;;) {
+        assert.equal(page.ok, true, JSON.stringify(page).slice(0, 300));
+        assert.ok(page.entries.length <= PAGE_SIZE);
+        assert.ok(bytes(page) <= MAX_DETAIL_RESPONSE_BYTES);
+        seen.push(...page.entries.map((e) => e.id));
+        if (!page.nextCursor) break;
+        page = await h.call("inspect_graph", { renderId: r.renderId, cursor: page.nextCursor });
+    }
+    // 1 Secret + 1 Service + 30 Deployments, 30 selects_pods and 30 uses_secret edges: each entry exactly once.
+    assert.equal(seen.length, 92);
+    assert.equal(new Set(seen).size, 92);
+
+    // A tampered cursor is rejected; a cursor from an older revision is stale.
+    const tampered = firstCursor.slice(0, -2) + (firstCursor.endsWith("AA") ? "BB" : "AA");
+    assert.equal((await h.call("inspect_graph", { renderId: r.renderId, cursor: tampered })).code, "INVALID_INPUT");
+    await h.call("set_view", { expectedRevision: 1, changes: { direction: "LR" } });
+    const old = await h.call("inspect_graph", { renderId: r.renderId, cursor: firstCursor });
+    assert.equal(old.code, "STALE_CURSOR");
+    assert.match(old.hint, /without a cursor/);
+});
+
+// --- set_view -----------------------------------------------------------------------------
+
+test("set_view: hiding Secrets keeps the render ID, takes the next revision and is reported in totals", async () => {
+    const h = await open();
+    const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const svgBefore = (await http(h.url, { path: "diagram.svg" })).text;
+
+    const v = await h.call("set_view", { expectedRevision: 1, changes: { hiddenKinds: ["Secret"] } });
+    assert.equal(v.ok, true, JSON.stringify(v));
+    assert.equal(v.changed, true);
+    assert.equal(v.renderId, r.renderId);
+    assert.equal(v.revision, 2);
+    assert.deepEqual(v.view, { groupBy: "namespace", direction: "TB", hiddenKinds: ["Secret"] });
+    assert.deepEqual(v.visible, { nodes: 4, edges: 2 });
+    assert.deepEqual(v.hidden, { nodes: 1, edges: 1, byKind: { Secret: 1 } });
+    const svgAfter = (await http(h.url, { path: "diagram.svg" })).text;
+    assert.notEqual(svgAfter, svgBefore);
+    assert.equal(sha256(svgAfter), v.svgSha256);
+
+    // The outline drops the Secret and its edge; explicit inspection still works and says it is hidden.
+    const page = await h.call("inspect_graph", { renderId: r.renderId });
+    assert.ok(!page.entries.some((e) => e.id === ID.secret || e.id === USES_SECRET));
+    assert.deepEqual(page.totals.hidden, { nodes: 1, edges: 1, byKind: { Secret: 1 } });
+    const secret = await h.call("inspect_graph", { renderId: r.renderId, id: ID.secret });
+    assert.equal(secret.detail.visible, false);
+    assert.deepEqual(secret.detail.attributes, {}, "metadata only: Secret contents never enter the graph");
+    assert.equal(secret.detail.incoming[0].visible, false);
+
+    // An identical view is a no-op; omitted fields keep their values.
+    const same = await h.call("set_view", { expectedRevision: 2, changes: { hiddenKinds: ["Secret"], groupBy: "namespace" } });
+    assert.equal(same.changed, false);
+    assert.equal(same.revision, 2);
+    const lr = await h.call("set_view", { expectedRevision: 2, changes: { direction: "LR" } });
+    assert.deepEqual(lr.view, { groupBy: "namespace", direction: "LR", hiddenKinds: ["Secret"] });
+    assert.equal(lr.revision, 3);
+
+    // A new submission keeps the view and gets a new render ID and the next revision.
+    const again = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    assert.notEqual(again.renderId, r.renderId);
+    assert.equal(again.revision, 4);
+    assert.deepEqual(again.hidden, { nodes: 1, edges: 1 });
+    assert.deepEqual((await state(h.url)).view, lr.view);
+});
+
+test("set_view rejects stale revisions, invalid changes and non-ready states", async () => {
+    const h = await open();
+    assert.equal((await h.call("set_view", { expectedRevision: 0, changes: { direction: "LR" } })).code, "NOT_READY");
+    await submit(h, `${FIX}/rendered/prod/contract.json`);
+
+    const stale = await h.call("set_view", { expectedRevision: 0, changes: { direction: "LR" } });
+    assert.equal(stale.code, "STALE_REVISION");
+    assert.equal(stale.revision, 1);
+    for (const input of [
+        { expectedRevision: 1 },
+        { expectedRevision: "1", changes: {} },
+        { expectedRevision: 1, changes: { direction: "RL" } },
+        { expectedRevision: 1, changes: { groupBy: "kind" } },
+        { expectedRevision: 1, changes: { hiddenKinds: "Secret" } },
+        { expectedRevision: 1, changes: { hiddenKinds: ["not a kind"] } },
+        { expectedRevision: 1, changes: { zoom: 2 } },
+        { expectedRevision: 1, changes: {}, extra: true },
+    ]) {
+        assert.equal((await h.call("set_view", input)).code, "INVALID_INPUT", JSON.stringify(input));
+    }
+    assert.equal((await state(h.url)).revision, 1, "rejected changes do not move the revision");
+
+    // Two changes against the same revision: one wins, the other is stale.
+    const [a, b] = await Promise.all([
+        h.call("set_view", { expectedRevision: 1, changes: { direction: "LR" } }),
+        h.call("set_view", { expectedRevision: 1, changes: { groupBy: "none" } }),
+    ]);
+    assert.deepEqual([a.ok, b.code], [true, "STALE_REVISION"]);
+
+    // After a failed submission the view cannot change until a good one arrives.
+    await submit(h, `${FIX}/variants/malformed/contract.json`);
+    const blocked = await h.call("set_view", { expectedRevision: 2, changes: { groupBy: "none" } });
+    assert.equal(blocked.code, "NOT_READY");
+    assert.equal(blocked.state, "failed");
+});
+
+test("a submission that starts during a view change wins; image and view stay consistent", async () => {
+    const h = await open();
+    await submit(h, `${FIX}/rendered/staging/contract.json`);
+    const [view, sub] = await Promise.all([
+        h.call("set_view", { expectedRevision: 1, changes: { direction: "LR" } }),
+        submit(h, `${FIX}/rendered/prod/contract.json`),
+    ]);
+    assert.equal(sub.ok, true);
+    assert.ok(view.ok === false && ["STALE_REVISION", "NOT_READY"].includes(view.code), JSON.stringify(view));
+    const s = await state(h.url);
+    assert.deepEqual(s.diagram.view, s.view, "the image was drawn with the view the instance reports");
+    assert.equal(s.revision, 2);
+});
+
+test("after a failure the last good image keeps its revision and stays inspectable", async () => {
+    const h = await open();
+    const good = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const bad = await submit(h, `${FIX}/variants/malformed/contract.json`);
+    assert.equal(bad.code, "YAML_PARSE_FAILED");
+    assert.equal(bad.renderId, good.renderId);
+    assert.equal(bad.revision, 1);
+
+    const s = await state(h.url);
+    assert.equal(s.status, "failed");
+    assert.deepEqual(s.lastGood, { revision: 1, renderId: good.renderId, kind: "diagram" });
+    assert.equal((await http(h.url, { path: "diagram.svg" })).status, 200);
+    const read = await h.call("inspect_graph", { renderId: good.renderId, id: ID.svc });
+    assert.equal(read.ok, true);
+    assert.equal(read.state, "failed");
+
+    const fixed = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    assert.equal(fixed.revision, 2);
+    assert.equal((await state(h.url)).status, "ready");
+});
+
+// --- Selection ---------------------------------------------------------------------------------
+
+test("the selection is shared by the panel and the agent and cleared when the view hides it", async () => {
+    const h = await open();
+    const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    await h.call("inspect_graph", { renderId: r.renderId, id: ID.secret });
+    let s = await state(h.url);
+    assert.equal(s.selection.detail.id, ID.secret);
+
+    await h.call("set_view", { expectedRevision: 1, changes: { hiddenKinds: ["Secret"] } });
+    s = await state(h.url);
+    assert.equal(s.selection, null, "hiding the selected kind clears the selection");
+
+    // The panel selects through the same handler.
+    const res = await panelPost(h.url, "inspect_graph", { renderId: r.renderId, id: ID.svc });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.selected, ID.svc);
+    assert.equal((await state(h.url)).selection.detail.id, ID.svc);
+    const cleared = await panelPost(h.url, "clear_selection", {});
+    assert.equal(cleared.json.ok, true);
+    assert.equal((await state(h.url)).selection, null);
+
+    // A refresh keeps a selection whose element still exists.
+    await h.call("inspect_graph", { renderId: r.renderId, id: ID.deploy });
+    await submit(h, `${FIX}/rendered/prod/contract.json`);
+    assert.equal((await state(h.url)).selection.detail.id, ID.deploy);
+    // ... and drops it when the element is gone.
+    const r3 = await submit(h, `${FIX}/rendered/staging/contract.json`);
+    await h.call("inspect_graph", { renderId: r3.renderId, id: ID.secret });
+    await submit(h, `${FIX}/rendered/prod-missing-secret/contract.json`);
+    assert.equal((await state(h.url)).selection, null);
+});
+
+// --- Panel requests over the loopback server ------------------------------------------------------
+
+test("panel POSTs reach the same handlers; other origins, types and actions are refused", async () => {
+    const h = await open();
+    const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
+
+    const viaPanel = await panelPost(h.url, "inspect_graph", { renderId: r.renderId });
+    const viaAgent = await h.call("inspect_graph", { renderId: r.renderId });
+    assert.equal(viaPanel.status, 200);
+    assert.equal(viaPanel.headers["content-type"], "application/json");
+    const strip = ({ nextCursor, ...rest }) => rest;
+    assert.deepEqual(strip(viaPanel.json), strip(viaAgent));
+
+    const view = await panelPost(h.url, "set_view", { expectedRevision: 1, changes: { groupBy: "none" } });
+    assert.equal(view.json.revision, 2);
+    assert.equal((await panelPost(h.url, "set_view", { expectedRevision: 1, changes: { groupBy: "namespace" } })).json.code, "STALE_REVISION");
+
+    const origin = new URL(h.url).origin;
+    const cases = [
+        ["no Origin", panelPost(h.url, "inspect_graph", { renderId: r.renderId }, { Origin: undefined }), 403],
+        ["foreign Origin", panelPost(h.url, "inspect_graph", { renderId: r.renderId }, { Origin: "http://evil.example" }), 403],
+        ["localhost alias", panelPost(h.url, "inspect_graph", { renderId: r.renderId }, { Origin: origin.replace("127.0.0.1", "localhost") }), 403],
+        ["cross-site fetch", panelPost(h.url, "inspect_graph", { renderId: r.renderId }, { "Sec-Fetch-Site": "cross-site" }), 403],
+        ["form content type", panelPost(h.url, "inspect_graph", { renderId: r.renderId }, { "Content-Type": "text/plain" }), 415],
+        ["submit from the panel", panelPost(h.url, "submit_manifests", { contractPath: `${FIX}/rendered/prod/contract.json` }), 404],
+        ["proof from the panel", panelPost(h.url, "proof_render", {}), 404],
+        ["unknown action", panelPost(h.url, "delete_everything", {}), 404],
+        ["oversized body", panelPost(h.url, "inspect_graph", JSON.stringify({ renderId: r.renderId, id: "x".repeat(20_000) })), 413],
+        ["duplicate keys", panelPost(h.url, "inspect_graph", `{"renderId":"${r.renderId}","renderId":"${r.renderId}"}`), 400],
+        ["not JSON", panelPost(h.url, "inspect_graph", "renderId=1"), 400],
+        ["wrong Host", http(h.url, { method: "POST", path: "actions/inspect_graph", headers: { Host: "attacker.example", Origin: origin, "Content-Type": "application/json" }, body: "{}" }), 403],
+        ["preflight", http(h.url, { method: "OPTIONS", path: "actions/inspect_graph", headers: { Origin: "http://evil.example" } }), 405],
+        ["POST to state.json", http(h.url, { method: "POST", path: "state.json", headers: { Origin: origin, "Content-Type": "application/json" }, body: "{}" }), 405],
+        ["GET an action", http(h.url, { path: "actions/inspect_graph" }), 404],
+    ];
+    for (const [label, pending, status] of cases) {
+        const res = await pending;
+        assert.equal(res.status, status, label);
+        assert.ok(!res.headers["access-control-allow-origin"], `${label}: no CORS grant`);
+    }
+    const wrongToken = await panelPost(h.url.replace(/\/s\/[^/]+\//, "/s/AAAAAAAA/"), "inspect_graph", { renderId: r.renderId });
+    assert.equal(wrongToken.status, 404);
+    assert.equal((await state(h.url)).revision, 2, "refused requests changed nothing");
+});
+
+// --- Report files ---------------------------------------------------------------------------------
+
+test("more than 10 diagnostics: the response stays small and detailsPath has the complete list", async () => {
+    const ws = tempWorkspace();
+    const h = await open(ws);
+    const r = await submit(h, writeSubmission(ws, "sub", selectorlessManifest(15)));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.diagnostics.length, 10);
+    assert.equal(r.diagnosticCount, 15);
+    assert.equal(r.diagnosticsTruncated, true);
+    assert.match(r.detailsPath, /^\.cache\/helm-architecture\/reports\/[0-9a-f]{12}\/diagnostics-r-[0-9a-f]{16}\.json$/);
+    assert.ok(bytes(r) < MAX_SUBMIT_RESPONSE_BYTES);
+
+    const report = JSON.parse(readFileSync(join(ws, r.detailsPath), "utf8"));
+    assert.equal(report.renderId, r.renderId);
+    assert.equal(report.diagnostics.length, 15);
+    assert.ok(report.diagnostics.every((d) => d.code === "SELECTORLESS_SERVICE"));
+    assertNoSentinel("diagnostics report", readFileSync(join(ws, r.detailsPath), "utf8"));
+
+    // The outline page points at the same report.
+    const page = await h.call("inspect_graph", { renderId: r.renderId });
+    assert.equal(page.detailsPath, r.detailsPath);
+
+    // Closing the instance deletes its report directory.
+    const dir = join(ws, dirname(r.detailsPath));
+    assert.ok(existsSync(dir));
+    await h.canvas.options.onClose(h.ctx);
+    assert.ok(!existsSync(dir), "report directory removed on close");
+});
+
+test("a UTF-16 manifest (Windows PowerShell redirect) is rejected with the fix in the message", async () => {
+    const ws = tempWorkspace();
+    const h = await open(ws);
+    const text = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n";
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]);
+    mkdirSync(join(ws, "sub"));
+    writeFileSync(join(ws, "sub", "manifests.yaml"), utf16);
+    writeFileSync(join(ws, "sub", "contract.json"), JSON.stringify({
+        schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: sha256(utf16),
+        provenance: { producer: "helm", release: "a", profile: "b", namespace: "shop", generatedAt: "2026-11-01T12:00:00Z", mode: "client" },
+    }));
+    const r = await submit(h, "sub/contract.json");
+    assert.equal(r.code, "YAML_PARSE_FAILED");
+    assert.match(r.message, /UTF-16.*cmd \/c/);
+    assert.equal(r.diagnostics[0].code, "MANIFEST_ENCODING");
+
+    // A UTF-8 byte-order mark is accepted.
+    const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text)]);
+    mkdirSync(join(ws, "bom"));
+    writeFileSync(join(ws, "bom", "manifests.yaml"), bom);
+    writeFileSync(join(ws, "bom", "contract.json"), JSON.stringify({
+        schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: sha256(bom),
+        provenance: { producer: "helm", release: "a", profile: "b", namespace: "shop", generatedAt: "2026-11-01T12:00:00Z", mode: "client" },
+    }));
+    assert.equal((await submit(h, "bom/contract.json")).ok, true);
+});
+
+test("a failed submission with many diagnostics writes a failure report", async () => {
+    const ws = tempWorkspace();
+    const h = await open(ws);
+    const extra = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`unknown${i}`, i]));
+    const r = await submit(h, writeSubmission(ws, "sub", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n", extra));
+    assert.equal(r.code, "CONTRACT_INVALID");
+    assert.equal(r.diagnosticCount, 12);
+    assert.match(r.detailsPath, /failure-1\.json$/);
+    const report = JSON.parse(readFileSync(join(ws, r.detailsPath), "utf8"));
+    assert.equal(report.diagnostics.length, 12);
+    assert.equal((await state(h.url)).errorDetailsPath, r.detailsPath);
+});
+
+test("oversized details are bounded at 25 entries and 16 KiB, with the complete detail in a report", async () => {
+    const ws = tempWorkspace();
+    const h = await open(ws);
+    const r = await submit(h, writeSubmission(ws, "sub", wideManifest({ count: 40, keys: 13, nameLength: 200 })));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.counts.edges, 80);
+    const svcId = "k8s/core/Service/namespaced/shop/front";
+
+    const svc = await h.call("inspect_graph", { renderId: r.renderId, id: svcId });
+    assert.equal(svc.ok, true, JSON.stringify(svc).slice(0, 400));
+    assert.ok(bytes(svc) <= MAX_DETAIL_RESPONSE_BYTES, `${bytes(svc)} bytes`);
+    assert.equal(svc.detail.outgoingCount, 40);
+    assert.ok(svc.detail.outgoing.length <= 25);
+    assert.equal(svc.detail.relationshipsTruncated, true);
+    const full = JSON.parse(readFileSync(join(ws, svc.detailsPath), "utf8"));
+    assert.equal(full.detail.outgoing.length, 40);
+    assert.equal(Object.keys(full.detail.attributes.selector.matchLabels).length, 13);
+
+    // 13 selector keys: 26 evidence entries on each selects_pods edge.
+    const edge = await h.call("inspect_graph", { renderId: r.renderId, id: svc.detail.outgoing[0].id });
+    assert.ok(bytes(edge) <= MAX_DETAIL_RESPONSE_BYTES);
+    assert.equal(edge.detail.evidence.length, 25);
+    assert.equal(edge.detail.evidenceCount, 26);
+    assert.equal(edge.detail.evidenceTruncated, true);
+    assert.equal(JSON.parse(readFileSync(join(ws, edge.detailsPath), "utf8")).detail.evidence.length, 26);
+
+    // Long names shrink pages instead of overflowing; every element answers under 16 KiB.
+    let page = await h.call("inspect_graph", { renderId: r.renderId });
+    let total = 0;
+    for (;;) {
+        assert.ok(bytes(page) <= MAX_DETAIL_RESPONSE_BYTES, `page at ${page.page.offset}: ${bytes(page)} bytes`);
+        total += page.entries.length;
+        if (!page.nextCursor) break;
+        page = await h.call("inspect_graph", { renderId: r.renderId, cursor: page.nextCursor });
+    }
+    assert.equal(total, page.page.total);
+    for (const res of h.instance.activeSnapshot.resources) {
+        const d = await h.call("inspect_graph", { renderId: r.renderId, id: res.id });
+        assert.ok(d.ok && bytes(d) <= MAX_DETAIL_RESPONSE_BYTES, res.id);
+        assertNoSentinel(res.id, JSON.stringify(d));
+    }
+    for (const file of readdirSync(join(ws, dirname(svc.detailsPath)))) {
+        assertNoSentinel(file, readFileSync(join(ws, dirname(svc.detailsPath), file), "utf8"));
+    }
+});
+
+test("report files are not written through a link that leaves the workspace", async (t) => {
+    const ws = tempWorkspace();
+    const outside = tempWorkspace();
+    try {
+        symlinkSync(outside, join(ws, ".cache"), process.platform === "win32" ? "junction" : "dir");
+    } catch (err) {
+        t.skip(`cannot create links here: ${err.code}`);
+        return;
+    }
+    mkdirSync(join(ws, "sub"));
+    const h = await open(ws);
+    const r = await submit(h, writeSubmission(ws, "sub", selectorlessManifest(12)));
+    assert.equal(r.ok, true);
+    assert.equal(r.detailsPath, undefined);
+    assert.equal(r.detailsError, "WRITE_FAILED");
+    assert.deepEqual(readdirSync(outside).filter((f) => f !== "helm-architecture"), []);
+    assert.ok(!existsSync(join(outside, "helm-architecture", "reports")) || readdirSync(join(outside, "helm-architecture", "reports")).length === 0);
+});
+
+// --- Isolation, cleanup and hygiene ---------------------------------------------------------------
+
+test("two instances are isolated; closing one leaves the other running", async () => {
+    const c = createCanvasOptions();
+    canvases.push(c);
+    const a = await open(ROOT, c);
+    const b = await open(ROOT, c);
+    const ra = await submit(a, `${FIX}/rendered/prod/contract.json`);
+    const rb = await submit(b, `${FIX}/rendered/staging/contract.json`);
+    await a.call("set_view", { expectedRevision: 1, changes: { hiddenKinds: ["Secret"] } });
+    await a.call("inspect_graph", { renderId: ra.renderId, id: ID.svc });
+
+    const sb = await state(b.url);
+    assert.deepEqual(sb.view.hiddenKinds, []);
+    assert.equal(sb.revision, 1);
+    assert.equal(sb.selection, null);
+    assert.equal((await b.call("inspect_graph", { renderId: ra.renderId })).code, "UNKNOWN_SNAPSHOT", "render IDs are per instance");
+
+    await c.options.onClose(a.ctx);
+    assert.equal(a.instance.server.listening, false);
+    assert.equal(a.instance.jobs.workerRunning, false);
+    assert.equal((await a.call("inspect_graph", { renderId: ra.renderId })).code, "NO_INSTANCE");
+    assert.equal((await b.call("inspect_graph", { renderId: rb.renderId })).ok, true);
+    assert.equal((await http(b.url, { path: "state.json" })).status, 200);
+});
+
+test("the refresh prompt is built from provenance and names the canvas", async () => {
+    const h = await open();
+    await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const s = await state(h.url);
+    assert.equal(s.refreshPrompt, refreshPrompt(s.snapshot.provenance));
+    assert.equal(s.refreshPrompt,
+        "Re-render the checkout Helm chart at charts/checkout for the prod profile in namespace shop with the values files "
+        + "values/common.yaml, values/prod.yaml (in that order), write a fresh submission under .cache/helm-architecture/, "
+        + "and submit it to the Helm Architecture canvas.");
+    assert.equal(s.stage, 3);
+    assert.equal(s.workspaceRoot, ROOT);
+});
+
+test("the sentinel never reaches action responses, panel state or report files", async () => {
+    const h = await open();
+    const outputs = [];
+    const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    outputs.push(r, await h.call("inspect_graph", { renderId: r.renderId }));
+    for (const id of [...Object.values(ID), SELECTS, USES_SECRET, ROUTES]) outputs.push(await h.call("inspect_graph", { renderId: r.renderId, id }));
+    outputs.push(await h.call("set_view", { expectedRevision: 1, changes: { groupBy: "none" } }));
+    outputs.push(await submit(h, `${FIX}/variants/malformed/contract.json`));
+    for (const o of outputs) assertNoSentinel("response", JSON.stringify(o));
+    assertNoSentinel("state.json", (await http(h.url, { path: "state.json" })).text);
+    assertNoSentinel("diagram.svg", (await http(h.url, { path: "diagram.svg" })).text);
+});
