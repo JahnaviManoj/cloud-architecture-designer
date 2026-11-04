@@ -400,13 +400,13 @@ Decisions (2026-11-04):
 | Chromium (Playwright build 1248) | 156.0.8078.4 | `browser.version()` |
 | WebKit (Playwright build 2370) | 27.2 | `browser.version()` |
 | Node.js for development and tests | v24.13.0 | `node --version` |
-| CI | `ubuntu-latest` and `windows-latest`, Node.js 24, Helm v4.3.1 (`azure/setup-helm@v4`) | `.github/workflows/ci.yml` |
+| CI | `ubuntu-latest` and `windows-latest`, Node.js 24, Helm v4.3.1. Actions on the Node 24 runtime: `checkout@v7`, `setup-node@v7`, `cache@v6`, `upload-artifact@v7`, `azure/setup-helm@v5` (the `@v4` versions ran on Node 20 and gave deprecation warnings on the first run). Job time limits 15 min, visual 20 min; Playwright stops after 5 failures in CI. Unit tests run on Node.js 24 (the line VS Code's host uses) and 26 (the newest LTS, 26.13.0). The visual job runs in `mcr.microsoft.com/playwright:v1.64.1-noble`, with browsers, system packages and fonts preinstalled. The first run had installed those at run time and was still going after 19 minutes | `.github/workflows/ci.yml` |
 
 ### Automated results (2026-11-04)
 
 | Gate | Command | Expected | Actual |
 | --- | --- | --- | --- |
-| All unit and contract tests, Helm unreachable | `npm run test:no-helm` | All pass | 105 of 105 (stage 5 adds 5) |
+| All unit and contract tests, Helm unreachable | `npm run test:no-helm` | All pass | 106 of 106 (stage 5 adds 6) |
 | Archive format | `stage5.test.mjs` | Round trip; deterministic regardless of input order; unsafe names refused when writing and when reading a crafted archive; corruption, truncation and case-duplicate names detected | Passed |
 | Release invariants | `stage5.test.mjs` | Exact pins with `sha512` integrity, versions agree, no dev dependencies or test files in the extension, generic shipped instructions, entry imports only the SDK and the canvas | Passed |
 | Package | `npm run package` (twice) | Same SHA-256 both times | `adae43da…` both times |
@@ -434,7 +434,7 @@ Run 1–5 in PowerShell at the repository root.
 
 | # | Command or step | Expected |
 | --- | --- | --- |
-| 1 | `npm run test:no-helm` | `pass 105`, `fail 0` |
+| 1 | `npm run test:no-helm` | `pass 106`, `fail 0` |
 | 2 | `npm run test:visual:install`, then `npm run test:visual` | `40 passed` (20 tests each in `[chromium]` and `[webkit]`) |
 | 3 | `npm run package`, then run it again | Both print the same `SHA-256` |
 | 4 | `npm run package:verify` | `27 passed, 0 failed` |

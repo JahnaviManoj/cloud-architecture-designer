@@ -76,6 +76,14 @@ test("release invariants: exact dependency pins, matching lockfile, version, and
     assert.match(agent, /## Charts in this repository/);
 });
 
+test("CI's Playwright image matches the pinned @playwright/test version", () => {
+    const pinned = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).devDependencies["@playwright/test"];
+    const ci = readFileSync(join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
+    const tags = [...ci.matchAll(/mcr\.microsoft\.com\/playwright:v([0-9.]+)-/g)].map((m) => m[1]);
+    assert.deepEqual(tags, [pinned], "bump the container tag together with @playwright/test");
+    assert.doesNotMatch(ci, /@v[1-4]\b/, "no actions on the retired Node 20 runtime");
+});
+
 test("the extension entry imports only the host SDK and the canvas module", () => {
     const entry = readFileSync(join(EXT, "extension.mjs"), "utf8");
     const imports = [...entry.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]).sort();

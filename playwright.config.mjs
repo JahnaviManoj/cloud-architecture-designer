@@ -26,7 +26,10 @@ export default defineConfig({
     testMatch: /.*\.spec\.mjs$/,
     outputDir: "test-results/playwright",
     snapshotPathTemplate: "test/visual/screenshots/{arg}-{projectName}-{platform}{ext}",
-    reporter: [["list"]],
+    // In CI: annotations on the run page, and stop after 5 failures instead of letting every test time out.
+    reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
+    maxFailures: process.env.CI ? 5 : 0,
+    forbidOnly: Boolean(process.env.CI),
     fullyParallel: false,
     workers: 1,
     timeout: 60_000,

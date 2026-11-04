@@ -1,8 +1,8 @@
 # Continuous integration for the Helm Architecture canvas.
 #
-#   unit       unit and contract tests with Helm unreachable (Linux and Windows)
+#   unit       unit and contract tests with Helm unreachable (Linux and Windows; Node.js 24 and 26)
 #   fixtures   re-renders the Helm fixtures with a pinned Helm and compares them byte for byte
-#   visual     Playwright in Chromium and WebKit on Linux; traces are uploaded when a test fails
+#   visual     Playwright in Chromium and WebKit, inside the official Playwright image; traces are uploaded when a test fails
 #   package    builds the release archive and runs the clean-install check (Linux and Windows)
 #
 # Screenshots are compared against references for this platform
@@ -36,12 +36,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        # 24: the Node.js line VS Code's Copilot host runs the extension on (v24.22.1 when tested).
+        # 26: the newest LTS line, to catch problems before the host moves to it.
+        node: ["24", "26"]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm run setup
       - run: npm run test:no-helm
@@ -49,12 +53,13 @@ jobs:
 
   fixtures:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
       - run: helm version --short
@@ -64,20 +69,27 @@ jobs:
 
   visual:
     runs-on: ubuntu-latest
+    # Microsoft's Playwright image for the pinned @playwright/test version: Chromium, WebKit, their
+    # system packages and fonts are preinstalled, so nothing is installed at run time and the fonts
+    # behind the Linux screenshots stay the same from run to run. Keep the tag equal to the
+    # @playwright/test version in package.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+    # Normally under 10 minutes; the limit stops a stuck run.
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       - run: npm ci
       - run: npm run setup
-      - run: npx playwright install --with-deps chromium webkit
       - name: Playwright (update screenshots)
         if: ${{ inputs.update-screenshots }}
         run: npx playwright test --update-snapshots
       - name: Upload Linux screenshots for review
         if: ${{ inputs.update-screenshots }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-screenshots
           path: test/visual/screenshots/*-linux.png
@@ -93,7 +105,7 @@ jobs:
           fi
       - name: Upload traces
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-traces
           path: test-results/playwright
@@ -104,16 +116,17 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       - run: npm ci
       - run: npm run setup
       - run: npm run package
       - run: npm run package:verify
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ matrix.os == 'ubuntu-latest' }}
         with:
           name: release-package
