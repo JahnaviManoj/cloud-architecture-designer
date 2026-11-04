@@ -260,7 +260,9 @@ test("edge-case kinds: Lists, empty documents, scopes, CRDs, hooks, CronJob nest
     assert.ok(cron.attributes.references.every((r) => r.pointer.startsWith("/spec/jobTemplate/spec/template/spec/")));
     assert.deepEqual(find("Pod/namespaced/jobs/debug").attributes.podTemplate.labels, { app: "nightly" });
 
-    const codes = snap.diagnostics.map((d) => `${d.code}@${d.document}`);
+    // Ingestion diagnostics only; stage 2 adds MISSING_TARGET for the CronJob's five unrendered references.
+    assert.equal(snap.diagnostics.filter((d) => d.code === "MISSING_TARGET").length, 5);
+    const codes = snap.diagnostics.filter((d) => d.code !== "MISSING_TARGET").map((d) => `${d.code}@${d.document}`);
     assert.deepEqual(codes, [
         "UNSUPPORTED_OBJECT@9", "UNSUPPORTED_DOCUMENT@14", "NAMESPACE_IGNORED@4", "UNKNOWN_SCOPE@7", "UNKNOWN_SCOPE@8",
     ]);
@@ -494,7 +496,7 @@ test("contract and manifest size ceilings are enforced before parsing", async ()
     const atLimit = writeSubmission(ws, "at-limit", Buffer.alloc(DEFAULT_LIMITS.manifestBytes, 0x20));
     const ok = await instance.ingest({ contractPath: atLimit });
     assert.equal(ok.ok, true, JSON.stringify(ok));
-    assert.equal(ok.counts.resources, 0);
+    assert.equal(ok.counts.nodes, 0);
 });
 
 test("alias expansion, document count, resource count and parse time are bounded", async () => {

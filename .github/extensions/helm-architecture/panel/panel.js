@@ -89,6 +89,90 @@ function renderSnapshot(s) {
     $("diagnostics").replaceChildren(...snap.diagnostics.map((d) => listItem(describeDiagnostic(d), `sev-${d.severity}`)));
 }
 
+const LINE_TEXT = { solid: "Solid line", dashed: "Dashed line", dotted: "Dotted line" };
+
+function outlineEntry(r) {
+    const li = document.createElement("li");
+    const head = document.createElement("span");
+    head.className = "outline-node";
+    head.textContent = `${r.kind} ${r.name}${r.hook ? ` (hook: ${r.hook.join(", ")})` : ""}`;
+    head.title = r.id;
+    li.append(head);
+    const rels = [
+        ...r.outgoing.map((e) => `${e.label} → ${e.name}`),
+        ...r.incoming.map((e) => `← ${e.label} from ${e.name}`),
+    ];
+    if (rels.length) {
+        const ul = document.createElement("ul");
+        ul.append(...rels.map((t) => listItem(t)));
+        li.append(ul);
+    }
+    return li;
+}
+
+function renderOutline(outline) {
+    const parts = [];
+    for (const group of outline.groups) {
+        const h = document.createElement("h3");
+        h.textContent = group.label;
+        const ul = document.createElement("ul");
+        ul.className = "list";
+        ul.append(...group.resources.map(outlineEntry));
+        parts.push(h, ul);
+        if (group.hooks.length) {
+            const hh = document.createElement("h4");
+            hh.textContent = "Helm hooks";
+            const hl = document.createElement("ul");
+            hl.className = "list";
+            hl.append(...group.hooks.map(outlineEntry));
+            parts.push(hh, hl);
+        }
+    }
+    return parts;
+}
+
+function renderDiagram(s) {
+    const img = $("diagram");
+    const d = s.diagram;
+    const good = s.lastGood;
+    $("diagram-tools").hidden = !good;
+    if (!good) return;
+
+    img.src = `diagram.svg?rev=${good.revision}`;
+    img.hidden = false;
+    if (good.kind === "proof") {
+        img.alt = `Deployment icon labelled ${good.label}, revision ${good.revision}`;
+        $("diagram-note").textContent = `Revision ${good.revision} · proof image labelled "${good.label}"`;
+    } else if (d) {
+        img.alt = d.alt;
+        const p = s.snapshot?.provenance;
+        const stale = s.status !== "ready" ? " This image is from before the latest request." : "";
+        $("diagram-note").textContent = `Revision ${d.revision}${p ? ` · ${p.release} / ${p.profile}` : ""} · `
+            + `${d.visible.nodes} resources, ${d.visible.edges} relationships shown`
+            + (d.hidden.nodes ? ` · ${d.hidden.nodes} resources and ${d.hidden.edges} relationships hidden` : "")
+            + `.${stale}`;
+    }
+
+    const legend = $("legend");
+    legend.hidden = !d;
+    $("outline-details").hidden = !d;
+    if (!d) return;
+    legend.replaceChildren(
+        ...d.legend.entries.map((x) => listItem(`${LINE_TEXT[x.line]}: ${x.labels.join(", ")}`, `line-${x.line}`)),
+        ...(d.legend.hidden ? [listItem(d.legend.hidden)] : []),
+    );
+    const count = d.outline.groups.reduce((n, g) => n + g.resources.length + g.hooks.length, 0);
+    $("outline-summary").textContent = `Outline (${count} resources, same as the image)`;
+    $("outline").replaceChildren(...renderOutline(d.outline));
+}
+
+// Fit-to-width by default; the button shows the image at its native size in a scrollable frame.
+$("zoom").addEventListener("click", () => {
+    const native = $("diagram-frame").classList.toggle("native");
+    $("zoom").setAttribute("aria-pressed", String(native));
+    $("zoom").textContent = native ? "Fit to width" : "Show at native size";
+});
+
 function render(s) {
     let text = STATUS_TEXT[s.status] ?? s.status;
     if (s.status === "ready") text = `Ready at revision ${s.revision}.`;
@@ -111,13 +195,7 @@ function render(s) {
         ? `Viz.js ${s.renderer.vizVersion}` + (s.renderer.graphvizVersion ? ` · Graphviz ${s.renderer.graphvizVersion}` : "")
         : "Missing";
 
-    const img = $("diagram");
-    if (s.lastGood) {
-        img.src = `diagram.svg?rev=${s.lastGood.revision}`;
-        img.alt = `Deployment icon labelled ${s.lastGood.label}, revision ${s.lastGood.revision}`;
-        img.hidden = false;
-        $("diagram-note").textContent = `Revision ${s.lastGood.revision} · label "${s.lastGood.label}"`;
-    }
+    renderDiagram(s);
 
     const env = $("environment");
     env.replaceChildren(

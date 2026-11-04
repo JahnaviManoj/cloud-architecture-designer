@@ -1,31 +1,51 @@
 // Development command: submit contracts to a real canvas instance, the same
 // path the submit_manifests action will use in stage 3, and print each response.
 //
-//   npm run ingest -- <contractPath> [<contractPath> ...] [--resources] [--panel] [--workspace <dir>]
+//   npm run ingest -- <contractPath> [<contractPath> ...] [options]
 //
-//   contractPath   relative to the workspace (default: the current directory)
-//   --resources    after each success, also list the retained resource IDs
-//   --panel        keep the instance running and print its panel URL (Ctrl+C to stop)
+//   contractPath        relative to the workspace (default: the current directory)
+//   --resources         after each success, list the retained resource IDs
+//   --graph             after each success, list the relationships and diagnostics
+//   --svg <file>        after the last submission, write the current diagram to <file>
+//   --hide <Kind,...>   hide these kinds in the view (for example --hide Secret,ConfigMap)
+//   --panel             keep the instance running and print its panel URL (Ctrl+C to stop)
+//   --workspace <dir>   workspace root (default: the current directory)
 //
 // Responses go to stdout as JSON. Exit code is 0 when every submission succeeded.
 
+import { writeFileSync } from "node:fs";
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
+import { normalizeView } from "../.github/extensions/helm-architecture/lib/view.mjs";
 
 const args = process.argv.slice(2);
-const flags = new Set(args.filter((a) => a === "--resources" || a === "--panel"));
-const wsIndex = args.indexOf("--workspace");
-const workspace = wsIndex >= 0 ? args[wsIndex + 1] : process.cwd();
-const contracts = args.filter((a, i) => !a.startsWith("--") && !(wsIndex >= 0 && i === wsIndex + 1));
+const VALUE_FLAGS = new Set(["--svg", "--workspace", "--hide"]);
+const flags = new Map();
+const contracts = [];
+for (let i = 0; i < args.length; i++) {
+    if (VALUE_FLAGS.has(args[i])) flags.set(args[i], args[++i]);
+    else if (args[i].startsWith("--")) flags.set(args[i], true);
+    else contracts.push(args[i]);
+}
 
 if (!contracts.length) {
-    console.error("Usage: npm run ingest -- <contractPath> [<contractPath> ...] [--resources] [--panel] [--workspace <dir>]");
+    console.error("Usage: npm run ingest -- <contractPath> [<contractPath> ...] [--resources] [--graph] [--svg <file>] [--hide <Kind,...>] [--panel] [--workspace <dir>]");
     process.exit(2);
 }
 
+const workspace = flags.get("--workspace") ?? process.cwd();
 const canvas = createCanvasOptions();
 const ctx = { sessionId: "dev", extensionId: "dev", canvasId: "helm-architecture", instanceId: "dev-ingest", session: { workingDirectory: workspace } };
 const { url } = await canvas.options.open(ctx);
 const instance = await canvas.instances.get(ctx.instanceId);
+
+if (flags.has("--hide")) {
+    const { view, error } = normalizeView({ hiddenKinds: String(flags.get("--hide")).split(",").filter(Boolean) });
+    if (error) {
+        console.error(error);
+        process.exit(2);
+    }
+    instance.view = view; // stage 3 replaces this with the set_view action
+}
 
 let failed = 0;
 for (const contractPath of contracts) {
@@ -33,10 +53,26 @@ for (const contractPath of contracts) {
     if (!response.ok) failed++;
     console.log(`\n# ${contractPath}  (${Buffer.byteLength(JSON.stringify(response))} bytes)`);
     console.log(JSON.stringify(response, null, 2));
-    if (response.ok && flags.has("--resources")) {
+    if (!response.ok) continue;
+    const snap = instance.activeSnapshot;
+    if (flags.has("--resources")) {
         console.log("Resources:");
-        for (const r of instance.activeSnapshot.resources) console.log(`  ${r.id}${r.hook ? "  (hook)" : ""}`);
+        for (const r of snap.resources) console.log(`  ${r.id}${r.hook ? "  (hook)" : ""}`);
     }
+    if (flags.has("--graph")) {
+        console.log(`Relationships (${snap.edges.length}):`);
+        for (const e of snap.edges) {
+            console.log(`  ${e.type.padEnd(14)} ${e.from}\n  ${"".padEnd(14)} → ${e.to}`);
+            for (const ev of e.evidence) console.log(`  ${"".padEnd(16)}${ev.pointer}  (${ev.field}${ev.value !== undefined ? ` = ${ev.value}` : ""})`);
+        }
+        console.log(`Diagnostics (${snap.diagnostics.length}):`);
+        for (const d of snap.diagnostics) console.log(`  ${d.severity.toUpperCase()} ${d.code}: ${d.message}${d.pointer ? `  [${d.pointer}]` : ""}`);
+    }
+}
+
+if (flags.has("--svg") && instance.svg && instance.diagram) {
+    writeFileSync(flags.get("--svg"), instance.svg);
+    console.log(`\nWrote ${flags.get("--svg")} (revision ${instance.diagram.revision}, ${instance.diagram.svgBytes} bytes, sha256 ${instance.diagram.svgSha256})`);
 }
 
 if (flags.has("--panel")) {

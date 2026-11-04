@@ -1,0 +1,239 @@
+# Hand-written relationship cases for the graph. Not produced by Helm.
+# Default namespace (from the contract): shop.
+---
+# Default backend with a port number; a rule to a Service that is not rendered; a resource backend.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: front
+spec:
+  defaultBackend:
+    service:
+      name: api
+      port:
+        number: 8080
+  rules:
+    - http:
+        paths:
+          - path: /ghost
+            pathType: Prefix
+            backend:
+              service:
+                name: ghost
+                port:
+                  number: 80
+          - path: /static
+            pathType: Prefix
+            backend:
+              resource:
+                apiGroup: storage.example.com
+                kind: Bucket
+                name: static
+---
+# Selects every pod template that has both labels: a Deployment, a StatefulSet and a standalone Pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector:
+    app: api
+    tier: backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+        tier: backend
+        version: v1
+    spec:
+      volumes:
+        - name: cfg
+          configMap:
+            name: api-config
+        - name: creds
+          secret:
+            secretName: api-creds
+        - name: data
+          persistentVolumeClaim:
+            claimName: api-data
+      containers:
+        - name: api
+          image: registry.example.invalid/api:1
+          envFrom:
+            # A second reference to the same Secret: merged into one edge with two pieces of evidence.
+            - secretRef:
+                name: api-creds
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: api-store
+spec:
+  serviceName: api
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+        tier: backend
+    spec:
+      containers:
+        - name: store
+          image: registry.example.invalid/store:1
+---
+# Partial match: has app=api but not tier=backend, so no edge.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: api-agent
+spec:
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+        - name: agent
+          image: registry.example.invalid/agent:1
+---
+# Standalone Pod with both labels.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: api-debug
+  labels:
+    app: api
+    tier: backend
+spec:
+  containers:
+    - name: debug
+      image: registry.example.invalid/debug:1
+---
+# Same labels in another namespace: no edge from shop/api. Its ConfigMap reference has no target in "other".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: other
+spec:
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+        tier: backend
+    spec:
+      containers:
+        - name: api
+          image: registry.example.invalid/api:1
+          envFrom:
+            - configMapRef:
+                name: api-config
+---
+# No selector.
+apiVersion: v1
+kind: Service
+metadata:
+  name: external-db
+spec:
+  type: ExternalName
+  externalName: db.example.invalid
+---
+# Empty selector.
+apiVersion: v1
+kind: Service
+metadata:
+  name: empty-selector
+spec:
+  selector: {}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+data:
+  mode: fixture
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-creds
+type: Opaque
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: api-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+# CronJob nesting: a ConfigMap key through env valueFrom.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: report
+spec:
+  schedule: "0 * * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: report
+              image: registry.example.invalid/report:1
+              env:
+                - name: MODE
+                  valueFrom:
+                    configMapKeyRef:
+                      name: api-config
+                      key: mode
+---
+# Unknown kind: generic icon, unknown scope, no edges.
+apiVersion: widgets.example.com/v1
+kind: Widget
+metadata:
+  name: gizmo
+---
+# Hook Job: drawn in the Helm hooks group, still has its edge.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  annotations:
+    helm.sh/hook: pre-install
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: registry.example.invalid/migrate:1
+          envFrom:
+            - secretRef:
+                name: api-creds

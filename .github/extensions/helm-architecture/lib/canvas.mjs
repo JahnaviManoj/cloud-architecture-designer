@@ -23,7 +23,7 @@ export function createCanvasOptions({
         displayName: "Helm Architecture",
         description:
             "Shows Kubernetes architecture diagrams built from Helm-rendered manifests. " +
-            "Stage 1 build: manifests are ingested by development tools; only the temporary proof_render action is available to Copilot.",
+            "Stage 2 build: manifests are ingested and drawn by development tools; only the temporary proof_render action is available to Copilot.",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         actions: [
             {

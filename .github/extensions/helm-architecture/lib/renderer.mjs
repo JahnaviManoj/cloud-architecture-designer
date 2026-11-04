@@ -107,31 +107,48 @@ export function buildProofGraph(registry, { kind, name }) {
 /**
  * Turns raw Graphviz SVG into the finished, self-contained file: strips the
  * prolog and comments, replaces image placeholders with bundled artwork
- * symbols, then rejects anything unsafe. Output is deterministic.
+ * symbols, scopes every fragment ID with `idPrefix`, then rejects anything
+ * unsafe. Output is deterministic for the same input.
+ *
+ * @param {string} raw        Graphviz SVG output
+ * @param {object} registry   icon registry
+ * @param {object} [options]
+ * @param {string} [options.idPrefix]  prefix for every id, e.g. "hc-1a2b3c4d-", so two diagrams inlined in one page cannot collide
+ * @param {string} [options.title]     accessible title replacing Graphviz's graph name
  */
-export function assembleSvg(raw, registry) {
+export function assembleSvg(raw, registry, { idPrefix = "hc-", title } = {}) {
+    if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(idPrefix)) throw new CodedError("LAYOUT_FAILED", "Invalid SVG id prefix");
     let svg = raw
         .replace(/<\?xml[^>]*\?>\s*/g, "")
         .replace(/<!DOCTYPE[^>]*>\s*/gi, "")
         .replace(/<!--[\s\S]*?-->\s*/g, "");
 
+    // Graphviz ids (graph0, node1, edge1, clust1) get the prefix.
+    svg = svg.replace(/\sid="([^"]*)"/g, (_, id) => ` id="${idPrefix}${id}"`);
+    if (title !== undefined) {
+        const escaped = String(title).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        svg = svg.replace(/(<g\b[^>]*class="graph"[^>]*>\s*<title>)[^<]*(<\/title>)/, `$1${escaped}$2`);
+        svg = svg.replace(/<svg\b/, `<svg role="img" aria-label="${escaped.replace(/"/g, "&quot;")}"`);
+    }
+
     const used = new Map();
+    const symbolIdOf = (icon) => `${idPrefix}${icon.symbolId.replace(/^hc-/, "")}`;
     svg = svg.replace(/<image\b([^>]*)\/>/g, (_, attrs) => {
         const attr = (name) => new RegExp(`\\s${name}="([^"]*)"`).exec(attrs)?.[1];
         const icon = resolveIconRef(registry, attr("xlink:href") ?? attr("href") ?? "") ?? registry.fallback;
-        used.set(icon.symbolId, icon);
+        used.set(symbolIdOf(icon), icon);
         const num = (name) => {
             const value = Number.parseFloat(attr(name));
             if (!Number.isFinite(value)) throw new CodedError("LAYOUT_FAILED", `Icon placement has a non-finite ${name}`);
             return value;
         };
-        const ref = `#${icon.symbolId}`;
+        const ref = `#${symbolIdOf(icon)}`;
         return `<use href="${ref}" xlink:href="${ref}" x="${num("x")}" y="${num("y")}" width="${num("width")}" height="${num("height")}"/>`;
     });
 
-    const defs = [...used.values()]
-        .sort((a, b) => a.symbolId.localeCompare(b.symbolId))
-        .map((icon) => `<symbol id="${icon.symbolId}" viewBox="${icon.viewBox}">${icon.inner}</symbol>`)
+    const defs = [...used.entries()]
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([id, icon]) => `<symbol id="${id}" viewBox="${icon.viewBox}">${icon.inner}</symbol>`)
         .join("\n");
     svg = svg.replace(/<svg\b[^>]*>/, (open) => `${open}\n<defs>\n${defs}\n</defs>`);
 

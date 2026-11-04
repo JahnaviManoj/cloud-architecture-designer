@@ -45,6 +45,7 @@ Recorded with Helm v4.3.1+gc0d08d0 on Windows (win32-x64), 2026-11-03.
 | `kinds` | Lists, empty and non-object documents, cluster-scoped kinds with a namespace, a CRD and its custom resource, unknown kinds with and without a namespace, a `generateName`-only Job, a hook Job, CronJob nesting, projected volumes, PVCs, initContainer env and excluded `imagePullSecrets` |
 | `malformed` | Invalid YAML after a valid document; the sentinel sits inside the broken part |
 | `duplicate` | Two Services that normalize to the same identity |
+| `graph` | Relationship rules: one Service matching a Deployment, a StatefulSet and a standalone Pod; a partial label match and a wrong-namespace match (no edges); a default backend with a port number; a missing backend Service; a resource backend; two references to one Secret merged into one edge; a PVC mount; a CronJob ConfigMap key; a hook Job; an unknown kind; Services with no and with an empty selector |
 | `digest-mismatch` | Points at the prod manifest with an all-zero digest |
 | `path-escape` | `manifestPath` climbs out of the workspace |
 | `missing-manifest` | `manifestPath` names a file that does not exist |

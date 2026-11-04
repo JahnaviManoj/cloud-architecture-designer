@@ -8,6 +8,10 @@ import {
     DEFAULT_LIMITS, ParseJobs, fitResponse, ingestSubmission, snapshotSummary, submissionResponseFields,
 } from "./ingest.mjs";
 import { MAX_RETAINED_DIAGNOSTICS, boundDiagnostics, sortDiagnostics } from "./diagnostics.mjs";
+import { DEFAULT_VIEW, projectView } from "./view.mjs";
+import { buildDiagram } from "./diagram.mjs";
+
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
 /** Successful submissions kept per instance for inspection and comparison. */
 export const MAX_SNAPSHOTS = 10;
@@ -42,7 +46,11 @@ export class CanvasInstance {
     events = 0;
     error = null;
     svg = null;
+    /** Legend, outline and metadata for the diagram in this.svg, or null for the stage 0 proof image. */
+    diagram = null;
     lastGood = null;
+    /** Presentation settings; kept across submissions. */
+    view = DEFAULT_VIEW;
     errorDiagnostics = [];
     /** renderId -> snapshot, oldest first. */
     snapshots = new Map();
@@ -89,7 +97,7 @@ export class CanvasInstance {
     snapshot() {
         return {
             canvas: "helm-architecture",
-            stage: 1,
+            stage: 2,
             status: this.status,
             revision: this.revision,
             renderId: this.activeRenderId,
@@ -98,6 +106,8 @@ export class CanvasInstance {
             error: this.error,
             errorDiagnostics: this.errorDiagnostics,
             snapshot: this.#panelSnapshot(),
+            view: this.view,
+            diagram: this.diagram,
             retainedSnapshots: this.snapshots.size,
             renderer: {
                 ok: this.rendererCheck.ok,
@@ -146,6 +156,35 @@ export class CanvasInstance {
         return this.#envelope({ ok: false, code, message, ...(hint ? { hint } : {}), ...boundDiagnostics(diagnostics) });
     }
 
+    /**
+     * Lays out one snapshot under a view: the SVG, legend and outline come from
+     * the same projection. Fragment IDs are scoped by a digest of the layout
+     * input, so the same snapshot and view always give the same bytes.
+     */
+    async renderDiagram(snapshot, view) {
+        const projection = projectView(snapshot, view);
+        const { dot, images, legend, outline } = buildDiagram(projection, snapshot, this.registry);
+        const p = snapshot.provenance;
+        const alt = `Architecture of ${p.release} ${p.profile}: ${projection.nodes.length} resources and `
+            + `${projection.edges.length} relationships. The outline lists every resource and relationship.`;
+        const svg = assembleSvg(await this.jobs.render(dot, images), this.registry, {
+            idPrefix: `hc-${sha256(dot).slice(0, 8)}-`,
+            title: alt,
+        });
+        return {
+            renderId: snapshot.renderId,
+            view,
+            svg,
+            svgSha256: sha256(svg),
+            svgBytes: Buffer.byteLength(svg),
+            alt,
+            legend,
+            outline,
+            visible: { nodes: projection.nodes.length, edges: projection.edges.length },
+            hidden: { nodes: projection.hidden.nodes, edges: projection.hidden.edges },
+        };
+    }
+
     /** Keeps at most MAX_SNAPSHOTS, evicting the oldest one that is not active. */
     #retain(snapshot) {
         this.snapshots.set(snapshot.renderId, snapshot);
@@ -158,8 +197,8 @@ export class CanvasInstance {
 
     /**
      * Ingests one submission: { contractPath } relative to the workspace root.
-     * Stage 1 has no registered action for this; stage 3 exposes it as
-     * submit_manifests through this same method.
+     * The snapshot is installed only after parsing, relationship building and
+     * layout all succeed. Stage 3 exposes this as submit_manifests.
      */
     async ingest(input) {
         if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
@@ -176,17 +215,27 @@ export class CanvasInstance {
                 limits: this.limits,
                 ...(this.now ? { now: this.now } : {}),
             });
+            // A snapshot is installed only together with its diagram.
+            const { svg, ...diagram } = await this.renderDiagram(snapshot, this.view);
             if (seq !== this.#requestSeq) return this.#fail("SUPERSEDED", "A newer request replaced this one.");
             if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
             this.activeRenderId = snapshot.renderId;
             this.#retain(snapshot);
             this.revision++;
             this.#activatedAt.set(snapshot.renderId, this.revision);
+            this.svg = svg;
+            this.diagram = { ...diagram, revision: this.revision };
+            this.lastGood = { revision: this.revision, renderId: snapshot.renderId, kind: "diagram" };
             this.status = "ready";
             this.error = null;
             this.errorDiagnostics = [];
             this.#changed();
-            return fitResponse(this.#envelope({ ok: true, ...submissionResponseFields(snapshot) }));
+            return fitResponse(this.#envelope({
+                ok: true,
+                ...submissionResponseFields(snapshot),
+                hidden: diagram.hidden,
+                svgSha256: diagram.svgSha256,
+            }));
         } catch (err) {
             if (seq !== this.#requestSeq) return this.#fail("SUPERSEDED", "A newer request replaced this one.");
             if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
@@ -219,8 +268,9 @@ export class CanvasInstance {
             if (seq !== this.#requestSeq) return this.#fail("SUPERSEDED", "A newer request replaced this one.");
             if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
             this.svg = svg;
+            this.diagram = null;
             this.revision++;
-            this.lastGood = { revision: this.revision, label };
+            this.lastGood = { revision: this.revision, label, kind: "proof" };
             this.status = "ready";
             this.error = null;
             this.errorDiagnostics = [];

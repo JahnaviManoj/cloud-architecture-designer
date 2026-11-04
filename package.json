@@ -11,9 +11,14 @@
     "setup": "npm ci --prefix .github/extensions/helm-architecture",
     "test": "node --test \"test/**/*.test.mjs\"",
     "test:no-helm": "node scripts/test-without-helm.mjs",
+    "test:visual": "playwright test",
+    "test:visual:update": "playwright test --update-snapshots",
     "ingest": "node scripts/ingest.mjs",
     "fixtures:render": "node scripts/render-fixtures.mjs",
     "fixtures:check": "node scripts/render-fixtures.mjs --check",
     "proof:offline": "node scripts/offline-proof.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1"
   }
 }

@@ -5,7 +5,10 @@
 //   3. resolve manifestPath relative to the contract's directory, read it once (10 MiB ceiling)
 //   4. verify SHA-256 over those exact bytes, before any parsing
 //   5. parse and project the same bytes in a worker (15 s ceiling)
-//   6. assign receivedAt and an opaque render ID
+//   6. derive relationships (graph.mjs) under an opaque render ID, and assign receivedAt
+//
+// The caller (CanvasInstance) lays out the diagram next and installs the
+// snapshot only if that succeeds too.
 //
 // The snapshot holds only the sanitized projection, so the contract and
 // manifest files may be deleted after a successful submission.
@@ -17,6 +20,7 @@ import { parseContract } from "./contract.mjs";
 import { displayPath, readWorkspaceFile, realWorkspaceRoot, resolveRelative } from "./paths.mjs";
 import { DEFAULT_PARSE_LIMITS } from "./manifests.mjs";
 import { SCOPE_MAP_VERSION } from "./kubernetes.mjs";
+import { DEFAULT_MAX_EDGES, buildEdges } from "./graph.mjs";
 import { MAX_RETAINED_DIAGNOSTICS, boundDiagnostics, sortDiagnostics } from "./diagnostics.mjs";
 
 export const DEFAULT_LIMITS = Object.freeze({
@@ -24,6 +28,7 @@ export const DEFAULT_LIMITS = Object.freeze({
     manifestBytes: 10 * 1024 * 1024,
     parseTimeoutMs: 15_000,
     ...DEFAULT_PARSE_LIMITS,
+    maxEdges: DEFAULT_MAX_EDGES,
 });
 
 const PARSE_WORKER_URL = new URL("./parse-worker.mjs", import.meta.url);
@@ -104,9 +109,13 @@ export async function ingestSubmission({
         maxResources: limits.maxResources,
     });
 
-    const diagnostics = sortDiagnostics(parsed.diagnostics);
+    const renderId = makeRenderId();
+    const graph = buildEdges({ renderId, provenance: contract.provenance, resources: parsed.resources }, { maxEdges: limits.maxEdges });
+    if (graph.fatal) throw new CodedError(graph.fatal.code, graph.fatal.message);
+
+    const diagnostics = sortDiagnostics([...parsed.diagnostics, ...graph.diagnostics]);
     return {
-        renderId: makeRenderId(),
+        renderId,
         receivedAt: now().toISOString(),
         manifestSha256: actual,
         manifestBytes,
@@ -115,17 +124,19 @@ export async function ingestSubmission({
         provenance: contract.provenance,
         scopeMapVersion: SCOPE_MAP_VERSION,
         resources: parsed.resources,
+        edges: graph.edges,
         diagnostics: diagnostics.slice(0, MAX_RETAINED_DIAGNOSTICS),
         diagnosticsRetainedTruncated: diagnostics.length > MAX_RETAINED_DIAGNOSTICS,
-        counts: countsOf(parsed.resources),
+        counts: countsOf(parsed.resources, graph.edges),
     };
 }
 
-function countsOf(resources) {
+function countsOf(resources, edges) {
     const byKind = {};
     for (const r of resources) byKind[r.kind] = (byKind[r.kind] ?? 0) + 1;
     return {
-        resources: resources.length,
+        nodes: resources.length,
+        edges: edges.length,
         byKind: Object.fromEntries(Object.entries(byKind).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
     };
 }
@@ -155,7 +166,8 @@ export function submissionResponseFields(snapshot) {
         manifestSha256: snapshot.manifestSha256,
         receivedAt: snapshot.receivedAt,
         counts: {
-            resources: snapshot.counts.resources,
+            nodes: snapshot.counts.nodes,
+            edges: snapshot.counts.edges,
             byKind: Object.fromEntries(kinds.slice(0, MAX_INLINE_KINDS)),
             ...(kinds.length > MAX_INLINE_KINDS ? { otherKinds: kinds.length - MAX_INLINE_KINDS } : {}),
         },

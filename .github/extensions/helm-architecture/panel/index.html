@@ -10,7 +10,7 @@
 <main>
   <header>
     <h1>Helm Architecture</h1>
-    <p class="stage">Stage 1 build · manifest ingestion</p>
+    <p class="stage">Stage 2 build · graph and diagram</p>
   </header>
 
   <p id="status" class="status" role="status" aria-live="polite">Loading…</p>
@@ -21,6 +21,22 @@
     <div><dt>Server port</dt><dd id="port">–</dd></div>
     <div><dt>Renderer</dt><dd id="renderer">–</dd></div>
   </dl>
+
+  <section aria-labelledby="diagram-heading">
+    <h2 id="diagram-heading">Diagram</h2>
+    <p id="diagram-note" class="muted">Nothing rendered yet. Submit manifests to draw a diagram.</p>
+    <div id="diagram-tools" class="tools" hidden>
+      <button id="zoom" type="button" aria-pressed="false">Show at native size</button>
+    </div>
+    <div id="diagram-frame" class="frame">
+      <img id="diagram" class="card" alt="" hidden />
+    </div>
+    <ul id="legend" class="legend" aria-label="Legend" hidden></ul>
+    <details id="outline-details" hidden>
+      <summary id="outline-summary">Outline</summary>
+      <div id="outline" class="outline"></div>
+    </details>
+  </section>
 
   <section aria-labelledby="snapshot-heading">
     <h2 id="snapshot-heading">Snapshot</h2>
@@ -44,20 +60,11 @@
     <ul id="error-diagnostics" class="list"></ul>
   </section>
 
-  <section aria-labelledby="diagram-heading">
-    <h2 id="diagram-heading">Rendered diagram</h2>
-    <p id="diagram-note" class="muted">Nothing rendered yet. Diagrams from submitted manifests arrive in stage 2; the temporary proof_render action still draws a test icon.</p>
-    <img id="diagram" class="card" alt="" hidden />
-  </section>
-
-  <section aria-labelledby="fixture-heading">
-    <h2 id="fixture-heading">Bundled fixture image</h2>
-    <img class="card" src="fixture.svg" alt="Bundled fixture: Ingress, Service and Deployment boxes connected left to right" />
-  </section>
-
   <details>
     <summary>Environment (for the acceptance log)</summary>
     <dl class="facts" id="environment"></dl>
+    <p class="muted">Bundled fixture image (stage 0 host check):</p>
+    <img class="card" src="fixture.svg" alt="Bundled fixture: Ingress, Service and Deployment boxes connected left to right" />
   </details>
 </main>
 <script src="panel.js"></script>

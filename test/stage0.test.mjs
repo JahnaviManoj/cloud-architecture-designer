@@ -133,7 +133,7 @@ test("proof_render updates revision, event counter and served diagram", async ()
     const after = JSON.parse((await get(url + "state.json")).body);
     assert.equal(after.revision, 1);
     assert.ok(after.events > before.events);
-    assert.deepEqual(after.lastGood, { revision: 1, label: "host-check" });
+    assert.deepEqual(after.lastGood, { revision: 1, label: "host-check", kind: "proof" });
     assert.match(after.renderer.graphvizVersion, /^\d+\.\d+/);
 
     const diagram = await get(url + "diagram.svg?rev=1");
@@ -242,7 +242,7 @@ test("assembled SVG is self-contained, safe and deterministic", async () => {
         assert.equal(one, two, "same input gives identical bytes");
         assert.deepEqual(findSvgProblems(one), []);
         assert.match(one, /^<svg\b/);
-        assert.match(one, /<symbol id="hc-icon-deployment" viewBox="0 0 48 48">/);
+        assert.match(one, /<symbol id="hc-icon-deployment" viewBox="[0-9. ]+">/);
         assert.match(one, /<use href="#hc-icon-deployment"/);
         assert.doesNotMatch(one, /icon:/);
     } finally {

@@ -48,6 +48,7 @@ const HAND_CASES = [
     { name: "kinds", manifestPath: "manifests.yaml", manifestSha256: null, provenance: handProvenance("edge", "kinds") },
     { name: "malformed", manifestPath: "manifests.yaml", manifestSha256: null, provenance: handProvenance(RELEASE, "prod") },
     { name: "duplicate", manifestPath: "manifests.yaml", manifestSha256: null, provenance: handProvenance(RELEASE, "prod") },
+    { name: "graph", manifestPath: "manifests.yaml", manifestSha256: null, provenance: handProvenance("graph", "cases") },
     // Points at the real prod manifest with a digest that cannot match.
     { name: "digest-mismatch", manifestPath: "../../rendered/prod/manifests.yaml", manifestSha256: "0".repeat(64), provenance: handProvenance(RELEASE, "prod") },
     // Climbs out of the workspace; rejected before any read.

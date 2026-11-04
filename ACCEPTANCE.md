@@ -136,3 +136,74 @@ Run these from the repository root in PowerShell and compare with **Expected**.
 | Date | Steps passed | Notes |
 | --- | --- | --- |
 | 2026-11-03 | 1–9 | Run in PowerShell on Windows. Step 8: the panel showed the failed status, the revision 1 prod snapshot labelled as the last successful one, 5 resources, and two YAML problems at document 2, line 19. The first attempt at step 8 piped through `Select-String` because of an ambiguous instruction; the rerun with the exact command passed. |
+
+## Stage 2: Build the graph and render an image
+
+**Status: passed (2026-11-03).** Automated checks, my visual review and your checks 1–9 passed.
+
+| Checklist item | Status |
+| --- | --- |
+| Resource, relationship and evidence contracts; deterministic ordering, stable IDs, icon fallback | Done. `lib/graph.mjs`. Edge ID is the canonical JSON of `[from, type, to]`; repeated references merge into one edge with sorted evidence. |
+| Named Ingress backends (including default backends), namespace-scoped Service selectors, explicit ConfigMap, Secret and PVC references, CronJob pod-template path | Done. Covered by `rendered/*` and `variants/graph`. |
+| Isolated resources kept; unresolved references, selectorless Services and hooks distinguished | Done. `MISSING_TARGET` (warning), `SELECTOR_UNMATCHED`, `SELECTORLESS_SERVICE`, `RESOURCE_BACKEND` (info); hooks in their own group. |
+| SVG, legend and text outline from one filtered graph; provenance through filtering; fragment IDs, finite coordinates, icon fallback, deterministic export | Done. `lib/view.mjs`, `lib/diagram.mjs`, full allowlist in `lib/svg-safety.mjs`; accepted reference `test/reference/prod.svg`. |
+| **Visual gate** | Passed: my review and yours (420 px, light and dark, Markdown preview). |
+| **Exit test** | Passed: automated, and your checks 1–9 (2026-11-03). |
+
+### Icons
+
+26 icons from the Kubernetes community icon set ([kubernetes/community](https://github.com/kubernetes/community/tree/a222663ef579405457f78f9fe3c077894565a918/icons/svg/resources/unlabeled), commit `a222663`, the latest change to that folder, 2022-05-15). The icon folder has no license of its own, so the repository's Apache License 2.0 applies. Its text is bundled as `assets/icons/LICENSE-kubernetes-community.txt`. `scripts/import-k8s-icons.mjs` reduces each file to plain drawing elements: it removes editor metadata, ids and text styling, and turns styles into attributes. Each registry entry records the source file and that modification. Custom and unknown kinds use the original `generic` icon. The stage 0 placeholder Deployment icon was removed.
+
+### Versions
+
+| Component | Version | Source |
+| --- | --- | --- |
+| `@playwright/test` | 1.64.1 (root dev dependency, exact pin, published 2026-10-14) | `package-lock.json` (root) |
+| Browser for visual tests | Installed Microsoft Edge (`channel: "msedge"`); no browser download | `playwright.config.mjs` |
+| Kubernetes icons | kubernetes/community `a222663` | `assets/icons/registry.json` |
+
+Package size: 5,927,333 bytes with `node_modules` (stage 1: 5,792,799); 244,089 bytes without.
+
+### Automated results (2026-11-03)
+
+| Gate | Command | Expected | Actual |
+| --- | --- | --- | --- |
+| All unit and contract tests, Helm unreachable | `npm run test:no-helm` | All pass | 60 of 60 |
+| Release fixture graphs | `stage2.test.mjs` | Staging 4/2; prod 5/3 with exact evidence; broken selector 5/2 plus `SELECTOR_UNMATCHED`; missing Secret 4/2 plus `MISSING_TARGET` naming the Secret and `/spec/template/spec/containers/0/envFrom/0/secretRef/name` | Passed |
+| Relationship rules | `stage2.test.mjs` (`variants/graph`) | Multiple matches, partial match, wrong namespace, unknown kind, missing targets, merged evidence, default backend, CronJob | Exact edges, pointers and diagnostics as listed in the test |
+| Image and outline agree | `stage2.test.mjs` | SVG node titles = outline IDs = visible nodes | Passed |
+| Hiding Secret in prod | `stage2.test.mjs` | 4 nodes, 2 edges; 1 node and 1 edge hidden; full graph kept | Passed |
+| Deterministic export | `stage2.test.mjs` | Same snapshot and view give the same bytes, equal to `test/reference/prod.svg` | Passed |
+| SVG safety | `stage2.test.mjs` | Allowlist, unique IDs, resolved `#` references, finite numbers; every icon passes | Passed |
+| Visual (Edge) | `npm run test:visual` | Standalone SVG offline with all 5 icons resolved; panel at 420 px light and dark; wide diagram fits and scrolls at native size; live update without reload | 5 of 5 |
+| Mutation check | Changed "all selector labels" to "any" | Tests fail | The partial-match DaemonSet appeared and the test failed |
+| Offline renderer, fixtures | `npm run proof:offline`, `npm run fixtures:check` | Pass; 11 matches | Passed; 11 matches |
+
+### Visual review (mine, 2026-11-03)
+
+Reference screenshots in `test/visual/screenshots/` (`*-win32.png`). At 420 px the prod diagram fits without shrinking (scale 1.0). Ingress → Service → Deployment reads top to bottom with solid arrows; the Secret is below on a dashed arrow, and the isolated ConfigMap sits beside the Ingress. No clipped names, overlapping labels or connectors through unrelated resources. Relationship types differ by line style and text label, not only colour. In dark mode the diagram keeps its white card (the same bytes that will be published) and the legend lines stay visible.
+
+### Findings for later stages
+
+- **Wide diagrams.** Many unconnected resources sit side by side (see `variants/kinds`), which makes the image wide. At 420 px it shrinks to fit; the native-size button scrolls inside the frame. Stage 3's `set_view` (hide kinds, `LR` direction) is the first remedy; wrapping isolated resources into rows is a possible later improvement.
+- **Fonts.** Graphviz estimates text width from Arial metrics, and viewers draw with their own Arial. Reference screenshots are therefore per platform (`{platform}` in the file name).
+- **Edge can't screenshot a bare SVG document.** A full-page screenshot of a `file://…svg` timed out. The test displays the SVG through `<img>`, which is also how GitHub Markdown shows it.
+- **ID scoping.** Every fragment ID in a diagram gets the prefix `hc-<first 8 hex of the layout input's SHA-256>-`, so two diagrams inlined in one page cannot collide, and the bytes stay deterministic.
+
+### Exit test: your checks
+
+| # | Command or step | Expected |
+| --- | --- | --- |
+| 1 | `npm install`, then `npm run test:no-helm` | `pass 60`, `fail 0` |
+| 2 | `npm run test:visual` | `5 passed` |
+| 3 | `npm run ingest -- test/fixtures/rendered/prod/contract.json --graph` | 3 relationships: routes_to, selects_pods, uses_secret; 0 diagnostics |
+| 4 | `npm run ingest -- test/fixtures/rendered/prod-broken-selector/contract.json --graph` | 2 relationships; `INFO SELECTOR_UNMATCHED` mentioning `app=checkout-wrong` |
+| 5 | `npm run ingest -- test/fixtures/rendered/prod-missing-secret/contract.json --graph` | 2 relationships; `WARNING MISSING_TARGET` for Secret checkout at `/spec/template/spec/containers/0/envFrom/0/secretRef/name` |
+| 6 | `npm run ingest -- test/fixtures/rendered/prod/contract.json --hide Secret` | `"hidden": { "nodes": 1, "edges": 1 }`, counts still 5 nodes and 3 edges |
+| 7 | `npm run ingest -- test/fixtures/rendered/prod/contract.json --panel`, open the URL in Edge, press F12, then Ctrl+Shift+M and set the width to 420. Switch themes with Ctrl+Shift+P → "Emulate CSS prefers-color-scheme: dark" (and "light"). The panel has no theme switch of its own; it follows the browser, or VS Code's theme in the host. | Diagram readable without zooming in both modes: Ingress → Service → Deployment, all labels legible. In dark mode the diagram keeps its white card. The outline lists the same 5 resources. |
+| 8 | Open `test-results/stage2/preview.md` in VS Code and press Ctrl+Shift+V (written by step 2) | The diagram displays with all icons |
+| 9 | Optional: open `test-results/stage2/prod.svg` with the network off (airplane mode) | Icons still display |
+
+| Date | Steps passed | Notes |
+| --- | --- | --- |
+| 2026-11-03 | 1–9 | Run on Windows with Edge. Step 7 used DevTools device mode at 420 px and the prefers-color-scheme emulation for light and dark; the first instructions lacked the theme switch and were corrected. |
