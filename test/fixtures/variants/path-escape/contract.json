@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "manifestPath": "../../../../../outside.yaml",
+  "manifestSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "provenance": {
+    "producer": "other",
+    "release": "checkout",
+    "profile": "prod",
+    "namespace": "shop",
+    "sourceRevision": null,
+    "generatedAt": "2026-11-03T00:00:00Z",
+    "mode": "unknown"
+  }
+}

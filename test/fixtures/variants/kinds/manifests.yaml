@@ -1,0 +1,144 @@
+# Hand-written ingestion edge cases. Not produced by Helm.
+---
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: from-list
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: from-list
+---
+---
+# Source: edge/templates/namespace.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: reader
+  namespace: shop
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: widgets.example.com
+spec:
+  group: example.com
+  scope: Namespaced
+  names:
+    kind: Widget
+    plural: widgets
+  versions:
+    - name: v1
+      served: true
+      storage: true
+---
+apiVersion: example.com/v1
+kind: Widget
+metadata:
+  name: blue
+---
+apiVersion: other.example.com/v1
+kind: Gadget
+metadata:
+  name: explicit
+  namespace: tools
+---
+apiVersion: other.example.com/v1
+kind: Gadget
+metadata:
+  name: floating
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: migrate-
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  annotations:
+    helm.sh/hook: pre-upgrade,pre-install
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: registry.example.invalid/migrate:1
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly
+  namespace: jobs
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: nightly
+            unused: dropped-because-no-selector-uses-it
+        spec:
+          restartPolicy: OnFailure
+          imagePullSecrets:
+            - name: registry-cred
+          volumes:
+            - name: cfg
+              projected:
+                sources:
+                  - configMap:
+                      name: nightly-config
+                  - secret:
+                      name: nightly-secret
+            - name: data
+              persistentVolumeClaim:
+                claimName: nightly-data
+          initContainers:
+            - name: init
+              image: registry.example.invalid/init:1
+              env:
+                - name: TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: init-secret
+                      key: token
+          containers:
+            - name: run
+              image: registry.example.invalid/nightly:1
+              envFrom:
+                - configMapRef:
+                    name: nightly-env
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nightly
+  namespace: jobs
+spec:
+  selector:
+    app: nightly
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: debug
+  namespace: jobs
+  labels:
+    app: nightly
+    team: platform
+---
+just a string, not an object

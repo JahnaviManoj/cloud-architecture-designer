@@ -68,3 +68,13 @@ details { margin-top: 24px; }
 summary { cursor: pointer; color: var(--muted); }
 summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 details .facts { margin-top: 8px; }
+
+.mode { margin: 0 0 12px; padding: 6px 10px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.list { margin: 8px 0 0; padding-left: 20px; }
+.list li { margin: 2px 0; overflow-wrap: anywhere; }
+.mono { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 12px; }
+.sev-error { color: var(--danger); }
+.sev-warning { color: var(--fg); }
+.sev-info { color: var(--muted); }
+details + details { margin-top: 8px; }
+section > details { margin-top: 12px; }

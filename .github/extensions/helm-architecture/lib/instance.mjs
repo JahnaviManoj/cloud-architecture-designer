@@ -4,6 +4,13 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { startInstanceServer } from "./server.mjs";
 import { RenderJobs, buildProofGraph, assembleSvg } from "./renderer.mjs";
+import {
+    DEFAULT_LIMITS, ParseJobs, fitResponse, ingestSubmission, snapshotSummary, submissionResponseFields,
+} from "./ingest.mjs";
+import { MAX_RETAINED_DIAGNOSTICS, boundDiagnostics, sortDiagnostics } from "./diagnostics.mjs";
+
+/** Successful submissions kept per instance for inspection and comparison. */
+export const MAX_SNAPSHOTS = 10;
 
 const PANEL_DIR = new URL("../panel/", import.meta.url);
 const PANEL_FILES = {
@@ -36,15 +43,24 @@ export class CanvasInstance {
     error = null;
     svg = null;
     lastGood = null;
+    errorDiagnostics = [];
+    /** renderId -> snapshot, oldest first. */
+    snapshots = new Map();
+    activeRenderId = null;
+    #activatedAt = new Map(); // renderId -> revision at which it became active
     #requestSeq = 0;
     #disposed = false;
 
-    constructor({ instanceId, registry, rendererCheck, timeoutMs, environment }) {
+    constructor({ instanceId, registry, rendererCheck, timeoutMs, environment, workspaceRoot, limits = DEFAULT_LIMITS, now }) {
         this.instanceId = instanceId;
         this.registry = registry;
         this.rendererCheck = rendererCheck;
         this.environment = environment;
+        this.workspaceRoot = workspaceRoot ?? null;
+        this.limits = limits;
+        this.now = now;
         this.jobs = new RenderJobs({ timeoutMs });
+        this.parseJobs = new ParseJobs({ timeoutMs: limits.parseTimeoutMs });
         if (!rendererCheck.ok) {
             this.error = { code: rendererCheck.code, message: rendererCheck.message, hint: rendererCheck.hint };
         }
@@ -73,13 +89,16 @@ export class CanvasInstance {
     snapshot() {
         return {
             canvas: "helm-architecture",
-            stage: 0,
+            stage: 1,
             status: this.status,
             revision: this.revision,
-            renderId: null,
+            renderId: this.activeRenderId,
             events: this.events,
             lastGood: this.lastGood,
             error: this.error,
+            errorDiagnostics: this.errorDiagnostics,
+            snapshot: this.#panelSnapshot(),
+            retainedSnapshots: this.snapshots.size,
             renderer: {
                 ok: this.rendererCheck.ok,
                 vizVersion: this.rendererCheck.vizVersion ?? null,
@@ -90,10 +109,31 @@ export class CanvasInstance {
         };
     }
 
+    get activeSnapshot() {
+        return this.activeRenderId ? this.snapshots.get(this.activeRenderId) ?? null : null;
+    }
+
+    /** Everything the panel shows about the active snapshot. Sanitized data only. */
+    #panelSnapshot() {
+        const snap = this.activeSnapshot;
+        if (!snap) return null;
+        return {
+            ...snapshotSummary(snap),
+            contractPath: snap.contractPath,
+            activatedAtRevision: this.#activatedAt.get(snap.renderId),
+            scopeMapVersion: snap.scopeMapVersion,
+            resources: snap.resources.map((r) => ({
+                id: r.id, kind: r.kind, namespace: r.namespace, name: r.name, scope: r.scope,
+                hook: r.hook?.events ?? null, template: r.sources[0]?.template ?? null,
+            })),
+            diagnostics: snap.diagnostics,
+        };
+    }
+
     #envelope(fields) {
         return {
             state: this.status,
-            renderId: null,
+            renderId: this.activeRenderId,
             revision: this.revision,
             diagnostics: [],
             diagnosticCount: 0,
@@ -102,8 +142,64 @@ export class CanvasInstance {
         };
     }
 
-    #fail(code, message, hint) {
-        return this.#envelope({ ok: false, code, message, ...(hint ? { hint } : {}) });
+    #fail(code, message, hint, diagnostics = []) {
+        return this.#envelope({ ok: false, code, message, ...(hint ? { hint } : {}), ...boundDiagnostics(diagnostics) });
+    }
+
+    /** Keeps at most MAX_SNAPSHOTS, evicting the oldest one that is not active. */
+    #retain(snapshot) {
+        this.snapshots.set(snapshot.renderId, snapshot);
+        while (this.snapshots.size > MAX_SNAPSHOTS) {
+            const oldest = [...this.snapshots.keys()].find((id) => id !== this.activeRenderId && id !== snapshot.renderId);
+            this.snapshots.delete(oldest);
+            this.#activatedAt.delete(oldest);
+        }
+    }
+
+    /**
+     * Ingests one submission: { contractPath } relative to the workspace root.
+     * Stage 1 has no registered action for this; stage 3 exposes it as
+     * submit_manifests through this same method.
+     */
+    async ingest(input) {
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        if (!this.rendererCheck.ok) return this.#fail(this.rendererCheck.code, this.rendererCheck.message, this.rendererCheck.hint);
+
+        const seq = ++this.#requestSeq;
+        this.status = "rendering";
+        this.#changed();
+        try {
+            const snapshot = await ingestSubmission({
+                workspaceRoot: this.workspaceRoot,
+                input,
+                parseJobs: this.parseJobs,
+                limits: this.limits,
+                ...(this.now ? { now: this.now } : {}),
+            });
+            if (seq !== this.#requestSeq) return this.#fail("SUPERSEDED", "A newer request replaced this one.");
+            if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+            this.activeRenderId = snapshot.renderId;
+            this.#retain(snapshot);
+            this.revision++;
+            this.#activatedAt.set(snapshot.renderId, this.revision);
+            this.status = "ready";
+            this.error = null;
+            this.errorDiagnostics = [];
+            this.#changed();
+            return fitResponse(this.#envelope({ ok: true, ...submissionResponseFields(snapshot) }));
+        } catch (err) {
+            if (seq !== this.#requestSeq) return this.#fail("SUPERSEDED", "A newer request replaced this one.");
+            if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+            // Only coded errors carry their own message; anything else could echo input, so it is replaced.
+            const coded = typeof err?.code === "string";
+            const code = coded ? err.code : "INTERNAL_ERROR";
+            const message = coded ? String(err.message).slice(0, 400) : "The submission could not be processed.";
+            this.status = "failed";
+            this.error = { code, message, ...(err?.hint ? { hint: err.hint } : {}) };
+            this.errorDiagnostics = sortDiagnostics(err?.diagnostics ?? []).slice(0, MAX_RETAINED_DIAGNOSTICS);
+            this.#changed();
+            return fitResponse(this.#fail(code, message, err?.hint, this.errorDiagnostics));
+        }
     }
 
     /** TEMPORARY stage 0 proof action. Removed when the five production actions land. */
@@ -127,6 +223,7 @@ export class CanvasInstance {
             this.lastGood = { revision: this.revision, label };
             this.status = "ready";
             this.error = null;
+            this.errorDiagnostics = [];
             this.#changed();
             return this.#envelope({
                 ok: true,
@@ -148,7 +245,7 @@ export class CanvasInstance {
     async dispose() {
         if (this.#disposed) return;
         this.#disposed = true;
-        await this.jobs.dispose();
+        await Promise.all([this.jobs.dispose(), this.parseJobs.dispose()]);
         await this.server?.close();
     }
 }

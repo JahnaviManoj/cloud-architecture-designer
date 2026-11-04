@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "checkout.fullname" . }}
+  annotations:
+    # Arbitrary annotations must not enter the retained graph.
+    fixture.helm-architecture/note: {{ .Values.secret.apiToken | quote }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: {{ include "checkout.fullname" . }}
+  template:
+    metadata:
+      labels:
+        app: {{ include "checkout.fullname" . }}
+        tier: web
+    spec:
+      containers:
+        - name: checkout
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # Literal environment values must not enter the retained graph.
+            - name: FIXTURE_LITERAL
+              value: {{ .Values.secret.apiToken | quote }}
+          envFrom:
+            - secretRef:
+                name: {{ include "checkout.fullname" . }}

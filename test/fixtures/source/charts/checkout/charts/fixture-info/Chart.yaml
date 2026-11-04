@@ -1,0 +1,5 @@
+apiVersion: v2
+name: fixture-info
+description: Vendored subchart that emits one unreferenced ConfigMap.
+type: application
+version: 0.1.0

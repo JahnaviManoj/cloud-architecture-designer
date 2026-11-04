@@ -1,0 +1,77 @@
+---
+# Source: checkout/charts/fixture-info/templates/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fixture-info
+data:
+  note: "Synthetic fixture for the Helm Architecture canvas."
+
+---
+# Source: checkout/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout
+spec:
+  selector:
+    app: checkout
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http
+
+---
+# Source: checkout/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  annotations:
+    # Arbitrary annotations must not enter the retained graph.
+    fixture.helm-architecture/note: "HELM_ARCH_SENTINEL_9f2c41"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: checkout
+  template:
+    metadata:
+      labels:
+        app: checkout
+        tier: web
+    spec:
+      containers:
+        - name: checkout
+          image: "registry.example.invalid/checkout:1.0.0"
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # Literal environment values must not enter the retained graph.
+            - name: FIXTURE_LITERAL
+              value: "HELM_ARCH_SENTINEL_9f2c41"
+          envFrom:
+            - secretRef:
+                name: checkout
+
+---
+# Source: checkout/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: checkout
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: checkout.example.invalid
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: checkout
+                port:
+                  name: http

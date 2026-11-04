@@ -3,12 +3,15 @@
 import { CanvasInstance } from "./instance.mjs";
 import { checkRendererAssets, DEFAULT_RENDER_TIMEOUT_MS } from "./renderer.mjs";
 import { loadIconRegistry } from "./icons.mjs";
+import { DEFAULT_LIMITS } from "./ingest.mjs";
 
 export const CANVAS_ID = "helm-architecture";
 
 export function createCanvasOptions({
     rendererCheck = checkRendererAssets(),
     timeoutMs = DEFAULT_RENDER_TIMEOUT_MS,
+    limits = DEFAULT_LIMITS,
+    now,
 } = {}) {
     const registry = loadIconRegistry();
     const instances = new Map(); // instanceId -> Promise<CanvasInstance>
@@ -20,7 +23,7 @@ export function createCanvasOptions({
         displayName: "Helm Architecture",
         description:
             "Shows Kubernetes architecture diagrams built from Helm-rendered manifests. " +
-            "Stage 0 build: only the temporary proof_render action is available.",
+            "Stage 1 build: manifests are ingested by development tools; only the temporary proof_render action is available to Copilot.",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         actions: [
             {
@@ -58,6 +61,10 @@ export function createCanvasOptions({
                     registry,
                     rendererCheck,
                     timeoutMs,
+                    limits,
+                    now,
+                    // One workspace root per instance. Multi-root selection arrives with the submit action (stage 3).
+                    workspaceRoot: ctx.session?.workingDirectory ?? null,
                     environment: {
                         node: process.version,
                         platform: `${process.platform}-${process.arch}`,

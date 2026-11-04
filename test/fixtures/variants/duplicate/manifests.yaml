@@ -1,0 +1,13 @@
+# The second Service has no namespace, so it defaults to the provenance
+# namespace "shop" and collides with the first.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout
+  namespace: shop
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout

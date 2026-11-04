@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "manifestPath": "manifests.yaml",
+  "manifestSha256": "33ca12bcbfd6765a7cc50c0a5b77a8ef810cc4d23c08ba1aae1c5e6d642136cb",
+  "provenance": {
+    "producer": "helm",
+    "producerVersion": "v4.3.1+gc0d08d0",
+    "chart": "charts/checkout",
+    "release": "checkout",
+    "profile": "prod",
+    "namespace": "shop",
+    "values": [
+      "values/common.yaml",
+      "values/prod.yaml"
+    ],
+    "sourceRevision": null,
+    "generatedAt": "2026-11-04T01:35:47Z",
+    "mode": "client"
+  }
+}

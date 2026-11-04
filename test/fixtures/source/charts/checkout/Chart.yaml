@@ -1,0 +1,9 @@
+apiVersion: v2
+name: checkout
+description: Synthetic checkout service used as the Helm Architecture release fixture.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+dependencies:
+  - name: fixture-info
+    version: 0.1.0

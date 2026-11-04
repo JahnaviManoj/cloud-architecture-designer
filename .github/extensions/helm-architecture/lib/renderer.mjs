@@ -1,129 +1,75 @@
-// Renderer: renderer-asset check, cancellable layout jobs and SVG assembly.
+// Renderer: bundled-asset check, cancellable layout jobs and SVG assembly.
 
-import { Worker } from "node:worker_threads";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { resolveIcon, resolveIconRef } from "./icons.mjs";
 import { findSvgProblems } from "./svg-safety.mjs";
+import { WorkerJobs, CodedError, ASSETS_HINT } from "./worker-jobs.mjs";
 
 export const DEFAULT_RENDER_TIMEOUT_MS = 15_000;
 const ICON_SIZE_PT = 36; // 48 CSS px
 const WORKER_URL = new URL("./render-worker.mjs", import.meta.url);
 
-export class RenderError extends Error {
-    constructor(code, message) {
-        super(message);
-        this.code = code;
-    }
-}
+/** Errors from layout and SVG assembly carry a stable code. */
+export { CodedError as RenderError };
 
-const ASSETS_HINT = "Run `npm ci` in .github/extensions/helm-architecture, then reload extensions.";
+/** Bundled runtime packages the extension needs next to it (installed by `npm ci`). */
+const BUNDLED_PACKAGES = [
+    { name: "@viz-js/viz", key: "vizVersion" },
+    { name: "yaml", key: "yamlVersion" },
+];
 
-/** Confirms the bundled Viz.js package is installed next to the extension. */
+/** Confirms the bundled Viz.js renderer and YAML parser are installed next to the extension. */
 export function checkRendererAssets({ resolveFrom = import.meta.url } = {}) {
-    try {
-        const entry = createRequire(resolveFrom).resolve("@viz-js/viz");
-        const pkg = JSON.parse(readFileSync(join(dirname(entry), "..", "package.json"), "utf8"));
-        return { ok: true, vizVersion: pkg.version };
-    } catch {
-        return {
-            ok: false,
-            code: "RENDERER_ASSETS_MISSING",
-            message: "The bundled Viz.js renderer was not found.",
-            hint: ASSETS_HINT,
-        };
+    const require = createRequire(resolveFrom);
+    const found = { ok: true };
+    const missing = [];
+    for (const { name, key } of BUNDLED_PACKAGES) {
+        try {
+            // Resolve the package entry, then walk up to the package.json that names it.
+            let dir = dirname(require.resolve(name));
+            let pkg = null;
+            for (let i = 0; i < 4 && !pkg; i++, dir = dirname(dir)) {
+                try {
+                    const candidate = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+                    if (candidate.name === name) pkg = candidate;
+                } catch { /* keep walking */ }
+            }
+            if (!pkg) throw new Error("package.json not found");
+            found[key] = pkg.version;
+        } catch {
+            missing.push(name);
+        }
     }
+    if (!missing.length) return found;
+    return {
+        ok: false,
+        code: "RENDERER_ASSETS_MISSING",
+        message: `Bundled dependencies were not found: ${missing.join(", ")}.`,
+        hint: ASSETS_HINT,
+    };
 }
 
-/**
- * One worker per canvas instance. Jobs share the worker; a timeout or dispose
- * terminates it, fails the jobs in flight and lets the next job start fresh.
- */
-export class RenderJobs {
-    #worker = null;
-    #pending = new Map();
-    #nextId = 1;
-    #disposed = false;
-    #timeoutMs;
-    #workerUrl;
+/** Graphviz layout jobs on one worker per canvas instance. */
+export class RenderJobs extends WorkerJobs {
     graphvizVersion = null;
 
     constructor({ timeoutMs = DEFAULT_RENDER_TIMEOUT_MS, workerUrl = WORKER_URL } = {}) {
-        this.#timeoutMs = timeoutMs;
-        this.#workerUrl = workerUrl;
-    }
-
-    get activeJobs() {
-        return this.#pending.size;
-    }
-
-    get workerRunning() {
-        return this.#worker !== null;
-    }
-
-    render(dot, images = []) {
-        if (this.#disposed) return Promise.reject(new RenderError("CANCELLED", "The canvas instance was closed."));
-        const worker = this.#ensureWorker();
-        const id = this.#nextId++;
-        return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => {
-                this.#failAll(new RenderError("RENDER_LIMIT", `Layout exceeded ${this.#timeoutMs} ms and was stopped.`));
-                this.#stopWorker();
-            }, this.#timeoutMs);
-            this.#pending.set(id, { resolve, reject, timer });
-            worker.postMessage({ id, dot, images });
+        super({
+            workerUrl,
+            timeoutMs,
+            timeoutCode: "RENDER_LIMIT",
+            timeoutMessage: (ms) => `Layout exceeded ${ms} ms and was stopped.`,
+            crashCode: "LAYOUT_FAILED",
+            label: "render",
         });
     }
 
-    async dispose() {
-        this.#disposed = true;
-        this.#failAll(new RenderError("CANCELLED", "The canvas instance was closed."));
-        await this.#stopWorker();
-    }
-
-    #ensureWorker() {
-        if (this.#worker) return this.#worker;
-        const worker = new Worker(this.#workerUrl);
-        worker.on("message", ({ id, ok, output, errors, graphvizVersion }) => {
-            const job = this.#pending.get(id);
-            if (!job) return;
-            this.#pending.delete(id);
-            clearTimeout(job.timer);
-            if (ok) {
-                this.graphvizVersion = graphvizVersion;
-                job.resolve(output);
-            } else {
-                job.reject(new RenderError("LAYOUT_FAILED", errors.join("; ").slice(0, 300)));
-            }
-        });
-        worker.on("error", (err) => {
-            const missing = err?.code === "ERR_MODULE_NOT_FOUND";
-            this.#failAll(missing
-                ? new RenderError("RENDERER_ASSETS_MISSING", `The bundled Viz.js renderer could not be loaded. ${ASSETS_HINT}`)
-                : new RenderError("LAYOUT_FAILED", "The render worker stopped unexpectedly."));
-            if (this.#worker === worker) this.#worker = null;
-        });
-        worker.on("exit", () => {
-            if (this.#worker === worker) this.#worker = null;
-            this.#failAll(new RenderError("LAYOUT_FAILED", "The render worker exited."));
-        });
-        this.#worker = worker;
-        return worker;
-    }
-
-    #failAll(error) {
-        for (const job of this.#pending.values()) {
-            clearTimeout(job.timer);
-            job.reject(error);
-        }
-        this.#pending.clear();
-    }
-
-    async #stopWorker() {
-        const worker = this.#worker;
-        this.#worker = null;
-        if (worker) await worker.terminate();
+    async render(dot, images = []) {
+        const { output, graphvizVersion } = await this.run({ dot, images });
+        this.graphvizVersion = graphvizVersion;
+        return output;
     }
 }
 
@@ -176,7 +122,7 @@ export function assembleSvg(raw, registry) {
         used.set(icon.symbolId, icon);
         const num = (name) => {
             const value = Number.parseFloat(attr(name));
-            if (!Number.isFinite(value)) throw new RenderError("LAYOUT_FAILED", `Icon placement has a non-finite ${name}`);
+            if (!Number.isFinite(value)) throw new CodedError("LAYOUT_FAILED", `Icon placement has a non-finite ${name}`);
             return value;
         };
         const ref = `#${icon.symbolId}`;
@@ -190,6 +136,6 @@ export function assembleSvg(raw, registry) {
     svg = svg.replace(/<svg\b[^>]*>/, (open) => `${open}\n<defs>\n${defs}\n</defs>`);
 
     const problems = findSvgProblems(svg);
-    if (problems.length) throw new RenderError("LAYOUT_FAILED", `Rendered SVG failed safety checks: ${problems.join(", ")}`);
+    if (problems.length) throw new CodedError("LAYOUT_FAILED", `Rendered SVG failed safety checks: ${problems.join(", ")}`);
     return svg.trim() + "\n";
 }

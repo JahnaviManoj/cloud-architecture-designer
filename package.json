@@ -10,6 +10,10 @@
   "scripts": {
     "setup": "npm ci --prefix .github/extensions/helm-architecture",
     "test": "node --test \"test/**/*.test.mjs\"",
+    "test:no-helm": "node scripts/test-without-helm.mjs",
+    "ingest": "node scripts/ingest.mjs",
+    "fixtures:render": "node scripts/render-fixtures.mjs",
+    "fixtures:check": "node scripts/render-fixtures.mjs --check",
     "proof:offline": "node scripts/offline-proof.mjs"
   }
 }

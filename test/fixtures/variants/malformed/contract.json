@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "manifestPath": "manifests.yaml",
+  "manifestSha256": "9a2768247f28b0288bcf88a946c908094881b7592d4da1f2af19fda71d75c992",
+  "provenance": {
+    "producer": "other",
+    "release": "checkout",
+    "profile": "prod",
+    "namespace": "shop",
+    "sourceRevision": null,
+    "generatedAt": "2026-11-03T00:00:00Z",
+    "mode": "unknown"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "manifestPath": "manifests.yaml",
+  "manifestSha256": "24224eaea0b8385513e9e10a56fb6ca3d20dc4aa5cbb668dda36fe8b3fbc95fc",
+  "provenance": {
+    "producer": "other",
+    "release": "edge",
+    "profile": "kinds",
+    "namespace": "shop",
+    "sourceRevision": null,
+    "generatedAt": "2026-11-03T00:00:00Z",
+    "mode": "unknown"
+  }
+}

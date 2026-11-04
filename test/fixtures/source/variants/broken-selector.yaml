@@ -1,0 +1,4 @@
+# Mutates only the Service selector.
+service:
+  selector:
+    app: checkout-wrong

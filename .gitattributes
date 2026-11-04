@@ -1,0 +1,3 @@
+# Fixture manifests are hashed byte for byte; never convert their line endings.
+test/fixtures/rendered/** -text
+test/fixtures/variants/** -text

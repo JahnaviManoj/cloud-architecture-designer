@@ -1,0 +1,23 @@
+# Chart defaults. Profile files under values/ override these in order.
+replicaCount: 1
+
+image:
+  repository: registry.example.invalid/checkout
+  tag: "1.0.0"
+
+service:
+  port: 80
+  targetPort: http
+  # Selector the Service uses to pick pods. The pod template always sets app=<fullname>.
+  selector:
+    app: checkout
+
+secret:
+  create: true
+  # Dummy value: tests assert it never reaches graphs, responses, panel state or logs.
+  apiToken: HELM_ARCH_SENTINEL_9f2c41
+
+ingress:
+  enabled: false
+  className: nginx
+  host: checkout.example.invalid
