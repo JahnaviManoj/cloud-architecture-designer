@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "fallback": "generic",
+  "icons": {
+    "Deployment": {
+      "file": "deployment.svg",
+      "origin": "Original placeholder artwork drawn for this project in stage 0. Stage 2 replaces it with the curated Kubernetes icon set.",
+      "license": "Same license as this project"
+    },
+    "generic": {
+      "file": "generic.svg",
+      "origin": "Original artwork drawn for this project. Used for kinds without a dedicated icon.",
+      "license": "Same license as this project"
+    }
+  }
+}

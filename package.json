@@ -1,0 +1,15 @@
+{
+  "name": "helm-architecture-dev",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Development tree for the Helm Architecture Copilot canvas.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "npm ci --prefix .github/extensions/helm-architecture",
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "proof:offline": "node scripts/offline-proof.mjs"
+  }
+}

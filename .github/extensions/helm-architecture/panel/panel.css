@@ -1,0 +1,70 @@
+:root {
+    --bg: var(--background-color-default, #ffffff);
+    --fg: var(--text-color-default, #1f2328);
+    --muted: var(--text-color-muted, #57606a);
+    --border: var(--border-color-default, #d0d7de);
+    --accent: var(--true-color-blue, #0969da);
+    --danger: #cf222e;
+    color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: var(--background-color-default, #0d1117);
+        --fg: var(--text-color-default, #e6edf3);
+        --muted: var(--text-color-muted, #8b949e);
+        --border: var(--border-color-default, #30363d);
+        --accent: var(--true-color-blue, #58a6ff);
+        --danger: #ff7b72;
+    }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+main { max-width: 860px; margin: 0 auto; padding: 20px 16px 32px; }
+
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 15px; margin: 24px 0 8px; }
+.stage { margin: 2px 0 16px; color: var(--muted); font-size: 12px; }
+
+.status {
+    margin: 0 0 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+}
+.status[data-state="failed"], .status[data-state="disconnected"] { border-left-color: var(--danger); }
+.error { color: var(--danger); margin: 0 0 12px; }
+.muted { color: var(--muted); }
+
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 16px; margin: 0; }
+.facts div { min-width: 0; }
+.facts dt { color: var(--muted); font-size: 12px; }
+.facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* Diagrams are standalone SVG files with a white background, as published. */
+.card {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+}
+
+details { margin-top: 24px; }
+summary { cursor: pointer; color: var(--muted); }
+summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details .facts { margin-top: 8px; }

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Helm Architecture</title>
+<link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+<main>
+  <header>
+    <h1>Helm Architecture</h1>
+    <p class="stage">Stage 0 build · host proof</p>
+  </header>
+
+  <p id="status" class="status" role="status" aria-live="polite">Loading…</p>
+  <p id="error" class="error" hidden></p>
+
+  <dl class="facts">
+    <div><dt>Revision</dt><dd id="revision">0</dd></div>
+    <div><dt>Server port</dt><dd id="port">–</dd></div>
+    <div><dt>Renderer</dt><dd id="renderer">–</dd></div>
+  </dl>
+
+  <section aria-labelledby="diagram-heading">
+    <h2 id="diagram-heading">Rendered diagram</h2>
+    <p id="diagram-note" class="muted">Nothing rendered yet. Ask Copilot to run the proof_render action.</p>
+    <img id="diagram" class="card" alt="" hidden />
+  </section>
+
+  <section aria-labelledby="fixture-heading">
+    <h2 id="fixture-heading">Bundled fixture image</h2>
+    <img class="card" src="fixture.svg" alt="Bundled fixture: Ingress, Service and Deployment boxes connected left to right" />
+  </section>
+
+  <details>
+    <summary>Environment (for the acceptance log)</summary>
+    <dl class="facts" id="environment"></dl>
+  </details>
+</main>
+<script src="panel.js"></script>
+</body>
+</html>

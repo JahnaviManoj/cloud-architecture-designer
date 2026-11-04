@@ -1,0 +1,11 @@
+{
+  "name": "helm-architecture",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Render-only Copilot canvas for agent-rendered Kubernetes manifests.",
+  "main": "extension.mjs",
+  "dependencies": {
+    "@viz-js/viz": "3.31.0"
+  }
+}
