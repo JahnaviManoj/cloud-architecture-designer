@@ -1,0 +1,496 @@
+{
+  "note": "Reference cross-check from tools/reference-graph.py; not normative.",
+  "counts": {
+    "nodes": 35,
+    "edges": 29
+  },
+  "duplicateObjects": [],
+  "nodes": [
+    {
+      "kind": "ConfigMap",
+      "name": "harbor-core",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "ConfigMap",
+      "name": "harbor-exporter-env",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "ConfigMap",
+      "name": "harbor-jobservice",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "ConfigMap",
+      "name": "harbor-jobservice-env",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "ConfigMap",
+      "name": "harbor-portal",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "ConfigMap",
+      "name": "harbor-registry",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "ConfigMap",
+      "name": "harbor-registryctl",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Deployment",
+      "name": "harbor-core",
+      "apiVersion": "apps/v1",
+      "replicas": 3
+    },
+    {
+      "kind": "Deployment",
+      "name": "harbor-exporter",
+      "apiVersion": "apps/v1",
+      "replicas": 1
+    },
+    {
+      "kind": "Deployment",
+      "name": "harbor-jobservice",
+      "apiVersion": "apps/v1",
+      "replicas": 2
+    },
+    {
+      "kind": "Deployment",
+      "name": "harbor-portal",
+      "apiVersion": "apps/v1",
+      "replicas": 3
+    },
+    {
+      "kind": "Deployment",
+      "name": "harbor-registry",
+      "apiVersion": "apps/v1",
+      "replicas": 3
+    },
+    {
+      "kind": "Ingress",
+      "name": "harbor-ingress",
+      "apiVersion": "networking.k8s.io/v1"
+    },
+    {
+      "kind": "Job",
+      "name": "migration-job",
+      "apiVersion": "batch/v1",
+      "hook": "pre-upgrade"
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "harbor-jobservice",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "PersistentVolumeClaim",
+      "name": "harbor-registry",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "PodDisruptionBudget",
+      "name": "harbor-core",
+      "apiVersion": "policy/v1"
+    },
+    {
+      "kind": "PodDisruptionBudget",
+      "name": "harbor-jobservice",
+      "apiVersion": "policy/v1"
+    },
+    {
+      "kind": "PodDisruptionBudget",
+      "name": "harbor-portal",
+      "apiVersion": "policy/v1"
+    },
+    {
+      "kind": "PodDisruptionBudget",
+      "name": "harbor-registry",
+      "apiVersion": "policy/v1"
+    },
+    {
+      "kind": "Secret",
+      "name": "harbor-core",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Secret",
+      "name": "harbor-exporter",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Secret",
+      "name": "harbor-jobservice",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Secret",
+      "name": "harbor-registry",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Secret",
+      "name": "harbor-registry-htpasswd",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Secret",
+      "name": "harbor-registryctl",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Secret",
+      "name": "harbor-trivy",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Service",
+      "name": "harbor-core",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Service",
+      "name": "harbor-exporter",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Service",
+      "name": "harbor-jobservice",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Service",
+      "name": "harbor-portal",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Service",
+      "name": "harbor-registry",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "Service",
+      "name": "harbor-trivy",
+      "apiVersion": "v1"
+    },
+    {
+      "kind": "ServiceMonitor",
+      "name": "harbor",
+      "apiVersion": "monitoring.coreos.com/v1"
+    },
+    {
+      "kind": "StatefulSet",
+      "name": "harbor-trivy",
+      "apiVersion": "apps/v1",
+      "replicas": 2
+    }
+  ],
+  "edges": [
+    {
+      "from": "Deployment/harbor-core",
+      "type": "uses_configmap",
+      "to": "ConfigMap/harbor-core",
+      "evidence": [
+        "Deployment/harbor-core#/spec/template/spec/containers/0/envFrom/0/configMapRef/name",
+        "Deployment/harbor-core#/spec/template/spec/volumes/0/configMap/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-core",
+      "type": "uses_secret",
+      "to": "Secret/harbor-core",
+      "evidence": [
+        "Deployment/harbor-core#/spec/template/spec/containers/0/env/0/valueFrom/secretKeyRef/name",
+        "Deployment/harbor-core#/spec/template/spec/containers/0/envFrom/1/secretRef/name",
+        "Deployment/harbor-core#/spec/template/spec/volumes/1/secret/secretName",
+        "Deployment/harbor-core#/spec/template/spec/volumes/2/secret/secretName"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-core",
+      "type": "uses_secret",
+      "to": "Secret/harbor-jobservice",
+      "evidence": [
+        "Deployment/harbor-core#/spec/template/spec/containers/0/env/1/valueFrom/secretKeyRef/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-exporter",
+      "type": "uses_configmap",
+      "to": "ConfigMap/harbor-exporter-env",
+      "evidence": [
+        "Deployment/harbor-exporter#/spec/template/spec/containers/0/envFrom/0/configMapRef/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-exporter",
+      "type": "uses_secret",
+      "to": "Secret/harbor-exporter",
+      "evidence": [
+        "Deployment/harbor-exporter#/spec/template/spec/containers/0/envFrom/1/secretRef/name",
+        "Deployment/harbor-exporter#/spec/template/spec/volumes/0/secret/secretName"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-jobservice",
+      "type": "mounts_pvc",
+      "to": "PersistentVolumeClaim/harbor-jobservice",
+      "evidence": [
+        "Deployment/harbor-jobservice#/spec/template/spec/volumes/1/persistentVolumeClaim/claimName"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-jobservice",
+      "type": "uses_configmap",
+      "to": "ConfigMap/harbor-jobservice",
+      "evidence": [
+        "Deployment/harbor-jobservice#/spec/template/spec/volumes/0/configMap/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-jobservice",
+      "type": "uses_configmap",
+      "to": "ConfigMap/harbor-jobservice-env",
+      "evidence": [
+        "Deployment/harbor-jobservice#/spec/template/spec/containers/0/envFrom/0/configMapRef/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-jobservice",
+      "type": "uses_secret",
+      "to": "Secret/harbor-core",
+      "evidence": [
+        "Deployment/harbor-jobservice#/spec/template/spec/containers/0/env/0/valueFrom/secretKeyRef/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-jobservice",
+      "type": "uses_secret",
+      "to": "Secret/harbor-jobservice",
+      "evidence": [
+        "Deployment/harbor-jobservice#/spec/template/spec/containers/0/envFrom/1/secretRef/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-portal",
+      "type": "uses_configmap",
+      "to": "ConfigMap/harbor-portal",
+      "evidence": [
+        "Deployment/harbor-portal#/spec/template/spec/volumes/0/configMap/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-registry",
+      "type": "mounts_pvc",
+      "to": "PersistentVolumeClaim/harbor-registry",
+      "evidence": [
+        "Deployment/harbor-registry#/spec/template/spec/volumes/2/persistentVolumeClaim/claimName"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-registry",
+      "type": "uses_configmap",
+      "to": "ConfigMap/harbor-registry",
+      "evidence": [
+        "Deployment/harbor-registry#/spec/template/spec/volumes/1/configMap/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-registry",
+      "type": "uses_configmap",
+      "to": "ConfigMap/harbor-registryctl",
+      "evidence": [
+        "Deployment/harbor-registry#/spec/template/spec/containers/1/envFrom/0/configMapRef/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-registry",
+      "type": "uses_secret",
+      "to": "Secret/harbor-core",
+      "evidence": [
+        "Deployment/harbor-registry#/spec/template/spec/containers/1/env/0/valueFrom/secretKeyRef/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-registry",
+      "type": "uses_secret",
+      "to": "Secret/harbor-jobservice",
+      "evidence": [
+        "Deployment/harbor-registry#/spec/template/spec/containers/1/env/1/valueFrom/secretKeyRef/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-registry",
+      "type": "uses_secret",
+      "to": "Secret/harbor-registry",
+      "evidence": [
+        "Deployment/harbor-registry#/spec/template/spec/containers/0/envFrom/0/secretRef/name",
+        "Deployment/harbor-registry#/spec/template/spec/containers/1/envFrom/1/secretRef/name"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-registry",
+      "type": "uses_secret",
+      "to": "Secret/harbor-registry-htpasswd",
+      "evidence": [
+        "Deployment/harbor-registry#/spec/template/spec/volumes/0/secret/secretName"
+      ]
+    },
+    {
+      "from": "Deployment/harbor-registry",
+      "type": "uses_secret",
+      "to": "Secret/harbor-registryctl",
+      "evidence": [
+        "Deployment/harbor-registry#/spec/template/spec/containers/1/envFrom/2/secretRef/name"
+      ]
+    },
+    {
+      "from": "Ingress/harbor-ingress",
+      "type": "routes_to",
+      "to": "Service/harbor-core",
+      "evidence": [
+        "Ingress/harbor-ingress#/spec/rules/0/http/paths/0/backend/service/name",
+        "Ingress/harbor-ingress#/spec/rules/0/http/paths/0/backend/service/port/number",
+        "Ingress/harbor-ingress#/spec/rules/0/http/paths/1/backend/service/name",
+        "Ingress/harbor-ingress#/spec/rules/0/http/paths/1/backend/service/port/number",
+        "Ingress/harbor-ingress#/spec/rules/0/http/paths/2/backend/service/name",
+        "Ingress/harbor-ingress#/spec/rules/0/http/paths/2/backend/service/port/number",
+        "Ingress/harbor-ingress#/spec/rules/0/http/paths/3/backend/service/name",
+        "Ingress/harbor-ingress#/spec/rules/0/http/paths/3/backend/service/port/number"
+      ]
+    },
+    {
+      "from": "Ingress/harbor-ingress",
+      "type": "routes_to",
+      "to": "Service/harbor-portal",
+      "evidence": [
+        "Ingress/harbor-ingress#/spec/rules/0/http/paths/4/backend/service/name",
+        "Ingress/harbor-ingress#/spec/rules/0/http/paths/4/backend/service/port/number"
+      ]
+    },
+    {
+      "from": "Job/migration-job",
+      "type": "uses_configmap",
+      "to": "ConfigMap/harbor-core",
+      "evidence": [
+        "Job/migration-job#/spec/template/spec/containers/0/envFrom/0/configMapRef/name",
+        "Job/migration-job#/spec/template/spec/volumes/0/configMap/name"
+      ]
+    },
+    {
+      "from": "Job/migration-job",
+      "type": "uses_secret",
+      "to": "Secret/harbor-core",
+      "evidence": [
+        "Job/migration-job#/spec/template/spec/containers/0/envFrom/1/secretRef/name"
+      ]
+    },
+    {
+      "from": "Service/harbor-exporter",
+      "type": "selects_pods",
+      "to": "Deployment/harbor-exporter",
+      "evidence": [
+        "Deployment/harbor-exporter#/spec/template/metadata/labels/app",
+        "Deployment/harbor-exporter#/spec/template/metadata/labels/component",
+        "Deployment/harbor-exporter#/spec/template/metadata/labels/release",
+        "Service/harbor-exporter#/spec/selector/app",
+        "Service/harbor-exporter#/spec/selector/component",
+        "Service/harbor-exporter#/spec/selector/release"
+      ]
+    },
+    {
+      "from": "Service/harbor-jobservice",
+      "type": "selects_pods",
+      "to": "Deployment/harbor-jobservice",
+      "evidence": [
+        "Deployment/harbor-jobservice#/spec/template/metadata/labels/app",
+        "Deployment/harbor-jobservice#/spec/template/metadata/labels/component",
+        "Deployment/harbor-jobservice#/spec/template/metadata/labels/release",
+        "Service/harbor-jobservice#/spec/selector/app",
+        "Service/harbor-jobservice#/spec/selector/component",
+        "Service/harbor-jobservice#/spec/selector/release"
+      ]
+    },
+    {
+      "from": "Service/harbor-portal",
+      "type": "selects_pods",
+      "to": "Deployment/harbor-portal",
+      "evidence": [
+        "Deployment/harbor-portal#/spec/template/metadata/labels/app",
+        "Deployment/harbor-portal#/spec/template/metadata/labels/component",
+        "Deployment/harbor-portal#/spec/template/metadata/labels/release",
+        "Service/harbor-portal#/spec/selector/app",
+        "Service/harbor-portal#/spec/selector/component",
+        "Service/harbor-portal#/spec/selector/release"
+      ]
+    },
+    {
+      "from": "Service/harbor-registry",
+      "type": "selects_pods",
+      "to": "Deployment/harbor-registry",
+      "evidence": [
+        "Deployment/harbor-registry#/spec/template/metadata/labels/app",
+        "Deployment/harbor-registry#/spec/template/metadata/labels/component",
+        "Deployment/harbor-registry#/spec/template/metadata/labels/release",
+        "Service/harbor-registry#/spec/selector/app",
+        "Service/harbor-registry#/spec/selector/component",
+        "Service/harbor-registry#/spec/selector/release"
+      ]
+    },
+    {
+      "from": "Service/harbor-trivy",
+      "type": "selects_pods",
+      "to": "StatefulSet/harbor-trivy",
+      "evidence": [
+        "Service/harbor-trivy#/spec/selector/app",
+        "Service/harbor-trivy#/spec/selector/component",
+        "Service/harbor-trivy#/spec/selector/release",
+        "StatefulSet/harbor-trivy#/spec/template/metadata/labels/app",
+        "StatefulSet/harbor-trivy#/spec/template/metadata/labels/component",
+        "StatefulSet/harbor-trivy#/spec/template/metadata/labels/release"
+      ]
+    },
+    {
+      "from": "StatefulSet/harbor-trivy",
+      "type": "uses_secret",
+      "to": "Secret/harbor-trivy",
+      "evidence": [
+        "StatefulSet/harbor-trivy#/spec/template/spec/containers/0/env/20/valueFrom/secretKeyRef/name",
+        "StatefulSet/harbor-trivy#/spec/template/spec/containers/0/env/21/valueFrom/secretKeyRef/name",
+        "StatefulSet/harbor-trivy#/spec/template/spec/containers/0/env/22/valueFrom/secretKeyRef/name",
+        "StatefulSet/harbor-trivy#/spec/template/spec/containers/0/env/9/valueFrom/secretKeyRef/name"
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "info",
+      "label": "unmatched_selector",
+      "object": "Service/harbor-core",
+      "pointer": "/spec/selector",
+      "selector": {
+        "release": "harbor",
+        "app": "harbor",
+        "component": "core-wrong"
+      }
+    },
+    {
+      "severity": "note",
+      "label": "implicit_pvc_not_drawn",
+      "object": "StatefulSet/harbor-trivy",
+      "pointer": "/spec/volumeClaimTemplates/0",
+      "claimTemplate": "data"
+    },
+    {
+      "severity": "warning",
+      "label": "missing_target",
+      "object": "Deployment/harbor-core",
+      "pointer": "/spec/template/spec/volumes/3/secret/secretName",
+      "target": "Secret/harbor-ingress-tls"
+    }
+  ]
+}

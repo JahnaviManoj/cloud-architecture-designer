@@ -30,8 +30,9 @@ export function projectView(snapshot, view) {
     const visibleIds = new Set(nodes.map((n) => n.id));
     const edges = snapshot.edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
 
-    const hiddenByKind = {};
-    for (const r of snapshot.resources) if (hidden.has(r.kind)) hiddenByKind[r.kind] = (hiddenByKind[r.kind] ?? 0) + 1;
+    // A Map, not {}: a kind such as "constructor" must not read an inherited Object property.
+    const hiddenByKind = new Map();
+    for (const r of snapshot.resources) if (hidden.has(r.kind)) hiddenByKind.set(r.kind, (hiddenByKind.get(r.kind) ?? 0) + 1);
     return {
         view,
         nodes,
@@ -39,7 +40,7 @@ export function projectView(snapshot, view) {
         hidden: {
             nodes: snapshot.resources.length - nodes.length,
             edges: snapshot.edges.length - edges.length,
-            byKind: hiddenByKind,
+            byKind: Object.fromEntries(hiddenByKind),
         },
     };
 }

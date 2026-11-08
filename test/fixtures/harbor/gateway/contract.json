@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "manifestPath": "manifests.yaml",
+  "manifestSha256": "baf9c1a1c2b063dd332904ebe6cb02a0bf06b6e879de5258599d8fa9b840ae79",
+  "provenance": {
+    "producer": "helm",
+    "producerVersion": "v4.3.1",
+    "chart": "goharbor/harbor-helm",
+    "release": "harbor",
+    "profile": "gateway",
+    "namespace": "harbor",
+    "values": [
+      "values/common.yaml",
+      "values/gateway.yaml"
+    ],
+    "sourceRevision": "ed46e35fc022100d90c9fd743e72ddc8b5b82de4",
+    "generatedAt": "2026-11-08T00:33:52Z",
+    "mode": "client"
+  }
+}

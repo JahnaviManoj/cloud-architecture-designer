@@ -216,8 +216,10 @@ export function projectManifests(documents, { defaultNamespace, maxResources }) 
         if (o.group !== "core" || o.kind !== "Service") continue;
         const selector = get(o.raw, ["spec", "selector"]);
         if (!isPlainObject(selector)) continue;
+        const own = Object.keys(selector);
+        if (own.length > MAX_LIST_ENTRIES) continue; // too long to be read completely, so never matched (labelMap)
         const keys = selectorKeys.get(o.namespace) ?? new Set();
-        for (const k of Object.keys(selector)) if (isValidLabelKey(k)) keys.add(k);
+        for (const k of own) if (isValidLabelKey(k)) keys.add(k);
         selectorKeys.set(o.namespace, keys);
     }
 
@@ -331,13 +333,47 @@ function hookOf(raw) {
     return { events };
 }
 
-/** Sorted label-style map; invalid keys and non-scalar values are reported and skipped. */
+/**
+ * Keeps at most `max` entries of a list, with a diagnostic when entries are
+ * dropped, so anything missing because of the cut is explained.
+ */
+function boundedList(list, path, ctx, what, max = MAX_LIST_ENTRIES) {
+    if (list.length <= max) return list;
+    ctx.diagnostics.push(diagnostic({
+        code: "LIST_TRUNCATED", severity: "warning", objectId: ctx.objectId, pointer: pointer(path),
+        message: `The ${what} list has ${list.length} entries; only the first ${max} were read, so anything the rest declares is not shown.`,
+    }));
+    return list.slice(0, max);
+}
+
+/**
+ * Sorted label-style map; invalid keys and non-scalar values are reported and skipped.
+ * With `keep`, only those keys are read, so unrelated labels cannot push a needed
+ * key past the entry limit. Keys are sorted before any cut, so the result never
+ * depends on property order.
+ * @returns {{ labels: object, complete: boolean }} complete is false when an
+ *   entry was skipped or cut, so `labels` is not the whole map.
+ */
 function labelMap(source, basePath, keep, ctx, what) {
+    const own = Object.keys(source);
+    // Walk whichever list is shorter.
+    const candidates = !keep ? own
+        : own.length <= keep.size ? own.filter((k) => keep.has(k))
+            : [...keep].filter((k) => Object.hasOwn(source, k));
+    candidates.sort(compareText);
+    let complete = true;
+    if (candidates.length > MAX_LIST_ENTRIES) {
+        complete = false;
+        ctx.diagnostics.push(diagnostic({
+            code: "LIST_TRUNCATED", severity: "warning", objectId: ctx.objectId, pointer: pointer(basePath),
+            message: `The ${what} map has ${candidates.length} entries; only the first ${MAX_LIST_ENTRIES} (by key) were kept.`,
+        }));
+    }
     const out = [];
-    for (const k of Object.keys(source).slice(0, MAX_LIST_ENTRIES)) {
-        if (keep && !keep.has(k)) continue;
+    for (const k of candidates.slice(0, MAX_LIST_ENTRIES)) {
         const text = scalarText(source[k]);
         if (!isValidLabelKey(k) || text === null || text.length > 63 || !isPrintable(text)) {
+            complete = false;
             ctx.diagnostics.push(diagnostic({
                 code: "INVALID_FIELD", severity: "warning", objectId: ctx.objectId, pointer: pointer([...basePath, k]),
                 message: `A ${what} entry has an invalid key or a value that is not a short string; it was ignored.`,
@@ -346,20 +382,21 @@ function labelMap(source, basePath, keep, ctx, what) {
         }
         out.push([k, text]);
     }
-    out.sort((a, b) => compareText(a[0], b[0]));
-    return Object.fromEntries(out);
+    return { labels: Object.fromEntries(out), complete };
 }
 
 function serviceAttributes(raw, ctx) {
     const selectorPath = ["spec", "selector"];
     const selector = get(raw, selectorPath);
     const ports = get(raw, ["spec", "ports"]);
+    const read = isPlainObject(selector) ? labelMap(selector, selectorPath, null, ctx, "selector") : null;
     return {
-        selector: isPlainObject(selector)
-            ? { pointer: pointer(selectorPath), matchLabels: labelMap(selector, selectorPath, null, ctx, "selector") }
+        // An incomplete selector is shown but never used to infer Pods (graph.mjs).
+        selector: read
+            ? { pointer: pointer(selectorPath), matchLabels: read.labels, ...(read.complete ? {} : { incomplete: true }) }
             : null,
         ports: Array.isArray(ports)
-            ? ports.slice(0, 100).flatMap((p, i) => {
+            ? boundedList(ports, ["spec", "ports"], ctx, "Service port", 100).flatMap((p, i) => {
                 if (!isPlainObject(p)) return [];
                 const port = Number.isInteger(p.port) ? p.port : null;
                 const target = Number.isInteger(p.targetPort) ? p.targetPort
@@ -407,10 +444,10 @@ function ingressAttributes(raw, ctx) {
     visit(get(raw, ["spec", "defaultBackend"]), ["spec", "defaultBackend"]);
     const rules = get(raw, ["spec", "rules"]);
     if (Array.isArray(rules)) {
-        rules.slice(0, MAX_LIST_ENTRIES).forEach((rule, i) => {
+        boundedList(rules, ["spec", "rules"], ctx, "Ingress rule").forEach((rule, i) => {
             const paths = get(rule, ["http", "paths"]);
             if (!Array.isArray(paths)) return;
-            paths.slice(0, MAX_LIST_ENTRIES).forEach((p, j) => {
+            boundedList(paths, ["spec", "rules", i, "http", "paths"], ctx, "Ingress path").forEach((p, j) => {
                 visit(get(p, ["backend"]), ["spec", "rules", i, "http", "paths", j, "backend"]);
             });
         });
@@ -437,7 +474,7 @@ function podTemplateAttributes(raw, layout, selectorKeys, ctx) {
     if (isPlainObject(spec)) {
         const volumes = get(spec, ["volumes"]);
         if (Array.isArray(volumes)) {
-            volumes.slice(0, MAX_LIST_ENTRIES).forEach((v, i) => {
+            boundedList(volumes, [...layout.spec, "volumes"], ctx, "volume").forEach((v, i) => {
                 if (!isPlainObject(v)) return;
                 const base = [...layout.spec, "volumes", i];
                 ref("configMap", get(v, ["configMap", "name"]), [...base, "configMap", "name"], "ConfigMap volume");
@@ -446,7 +483,7 @@ function podTemplateAttributes(raw, layout, selectorKeys, ctx) {
                     [...base, "persistentVolumeClaim", "claimName"], "PersistentVolumeClaim volume");
                 const sources = get(v, ["projected", "sources"]);
                 if (Array.isArray(sources)) {
-                    sources.slice(0, MAX_LIST_ENTRIES).forEach((s, j) => {
+                    boundedList(sources, [...base, "projected", "sources"], ctx, "projected source").forEach((s, j) => {
                         const sBase = [...base, "projected", "sources", j];
                         ref("configMap", get(s, ["configMap", "name"]), [...sBase, "configMap", "name"], "projected ConfigMap");
                         ref("secret", get(s, ["secret", "name"]), [...sBase, "secret", "name"], "projected Secret");
@@ -457,19 +494,19 @@ function podTemplateAttributes(raw, layout, selectorKeys, ctx) {
         for (const list of ["initContainers", "containers"]) {
             const containers = get(spec, [list]);
             if (!Array.isArray(containers)) continue;
-            containers.slice(0, MAX_LIST_ENTRIES).forEach((c, i) => {
+            boundedList(containers, [...layout.spec, list], ctx, list).forEach((c, i) => {
                 if (!isPlainObject(c)) return;
                 const base = [...layout.spec, list, i];
                 const envFrom = get(c, ["envFrom"]);
                 if (Array.isArray(envFrom)) {
-                    envFrom.slice(0, MAX_LIST_ENTRIES).forEach((e, j) => {
+                    boundedList(envFrom, [...base, "envFrom"], ctx, "envFrom").forEach((e, j) => {
                         ref("configMap", get(e, ["configMapRef", "name"]), [...base, "envFrom", j, "configMapRef", "name"], "envFrom ConfigMap");
                         ref("secret", get(e, ["secretRef", "name"]), [...base, "envFrom", j, "secretRef", "name"], "envFrom Secret");
                     });
                 }
                 const env = get(c, ["env"]);
                 if (Array.isArray(env)) {
-                    env.slice(0, MAX_LIST_ENTRIES).forEach((e, j) => {
+                    boundedList(env, [...base, "env"], ctx, "env").forEach((e, j) => {
                         const vf = [...base, "env", j, "valueFrom"];
                         ref("configMap", get(e, ["valueFrom", "configMapKeyRef", "name"]), [...vf, "configMapKeyRef", "name"], "env ConfigMap key");
                         ref("secret", get(e, ["valueFrom", "secretKeyRef", "name"]), [...vf, "secretKeyRef", "name"], "env Secret key");
@@ -485,7 +522,7 @@ function podTemplateAttributes(raw, layout, selectorKeys, ctx) {
             pointer: pointer(layout.template),
             labelsPointer: pointer(layout.labels),
             // Only keys that some Service selector in this namespace uses are kept.
-            labels: isPlainObject(labels) && selectorKeys?.size ? labelMap(labels, layout.labels, selectorKeys, ctx, "pod label") : {},
+            labels: isPlainObject(labels) && selectorKeys?.size ? labelMap(labels, layout.labels, selectorKeys, ctx, "pod label").labels : {},
         },
         references,
     };

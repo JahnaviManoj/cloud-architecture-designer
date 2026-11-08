@@ -4,7 +4,9 @@
 // (ctx.instanceId); inputs never name an instance. Handlers call
 // CanvasInstance.handleAction, the same entry point the panel uses.
 
+import { readFileSync } from "node:fs";
 import { CanvasInstance } from "./instance.mjs";
+import { panelAssetProvider } from "./panel-assets.mjs";
 import { checkRendererAssets, DEFAULT_RENDER_TIMEOUT_MS } from "./renderer.mjs";
 import { loadIconRegistry } from "./icons.mjs";
 import { DEFAULT_LIMITS } from "./ingest.mjs";
@@ -19,7 +21,8 @@ const SUBMIT_DESCRIPTION = [
     "(4) compute the SHA-256 (lowercase hex) of the exact manifests.yaml bytes;",
     "(5) write contract.json LAST: {\"schemaVersion\":1,\"manifestPath\":\"manifests.yaml\",\"manifestSha256\":\"<hex>\",\"provenance\":{\"producer\":\"helm\",\"producerVersion\":\"<helm version>\",\"chart\":\"<chart path>\",\"release\":\"<release>\",\"profile\":\"<profile>\",\"namespace\":\"<ns>\",\"values\":[\"<values files in order>\"],\"sourceRevision\":null,\"generatedAt\":\"<RFC 3339 time>\",\"mode\":\"client\"}}.",
     "release and profile must match ^[a-z][a-z0-9-]{0,39}$. No other fields are accepted.",
-    "Returns renderId and revision (use them with inspect_graph and set_view), node and edge counts, and up to 10 diagnostics; when there are more, detailsPath names a workspace JSON file with all of them.",
+    "Returns renderId and revision (use them with inspect_graph and set_view), node and edge counts, diagnosticCount (the full total) and up to 10 diagnostics;",
+    "when there are more, detailsPath names a workspace JSON file listing them. That file keeps at most 1000; diagnosticsRetainedTruncated:true means more were produced.",
     "The diagram shows declared, client-rendered configuration, not live cluster state.",
 ].join(" ");
 
@@ -57,15 +60,27 @@ const PUBLISH_DESCRIPTION = [
     "Pass the latest revision from submit_manifests or set_view. Fails with STALE_REVISION if the canvas has moved on, and NOT_READY if the last submission failed.",
     "target defaults to docs/diagrams/<release>-<profile>.svg. Returns imagePath, svgSha256 and a Markdown embed relative to docs/architecture.md.",
     "With updateDocs:true, it also replaces only the lines between <!-- helm-architecture:<release>-<profile>:start --> and the matching :end --> line in docs/architecture.md;",
-    "docsStatus says what happened (updated, unchanged, missing_or_ambiguous, conflict, write_failed). It never adds markers: if they are missing, give the user the snippet.",
+    "docsStatus says what happened (updated, unchanged, missing_or_ambiguous, conflict, write_failed, cancelled if the canvas was closed first). It never adds markers: if they are missing, give the user the snippet.",
     "Publishing the same revision again writes identical bytes and cannot duplicate the embed. Only publish when the user asks.",
 ].join(" ");
+
+/** The release version from the extension's package.json, or null if it cannot be read. */
+export function readExtensionVersion(packageUrl = new URL("../package.json", import.meta.url)) {
+    try {
+        const { version } = JSON.parse(readFileSync(packageUrl, "utf8"));
+        return typeof version === "string" ? version : null;
+    } catch {
+        return null;
+    }
+}
 
 export function createCanvasOptions({
     rendererCheck = checkRendererAssets(),
     timeoutMs = DEFAULT_RENDER_TIMEOUT_MS,
     limits = DEFAULT_LIMITS,
     now,
+    version = readExtensionVersion(),
+    panelAssets = panelAssetProvider(),
 } = {}) {
     const registry = loadIconRegistry();
     const instances = new Map(); // instanceId -> Promise<CanvasInstance>
@@ -199,6 +214,8 @@ export function createCanvasOptions({
                     timeoutMs,
                     limits,
                     now,
+                    version,
+                    panelAssets,
                     // One workspace root per instance: the session's working directory. The host does not
                     // list workspace folders, so a multi-root workspace uses the folder the session started in.
                     workspaceRoot: ctx.session?.workingDirectory ?? null,

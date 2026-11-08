@@ -7,7 +7,7 @@
 //   mounts PVC                       dotted, light, grey
 // Every edge also carries a text label.
 
-import { escapeHtmlLabel } from "./renderer.mjs";
+import { escapeHtmlLabel } from "./dot-label.mjs";
 import { resolveIcon } from "./icons.mjs";
 import { BUILTIN_SCOPES } from "./kubernetes.mjs";
 

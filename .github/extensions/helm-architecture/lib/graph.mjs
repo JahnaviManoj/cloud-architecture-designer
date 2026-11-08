@@ -7,7 +7,13 @@
 //
 // Every edge carries evidence: the rendered object and the JSON Pointer of each
 // field that produced it. A reference to a resource that was not rendered gives
-// a diagnostic on the referencing object and no edge.
+// a diagnostic on the referencing object and no edge. A selector the projection
+// could not read completely infers no Pods at all, with a diagnostic.
+//
+// Work is bounded as it happens, not afterwards: a new edge, each evidence item
+// and each selector-label comparison is counted against its budget before it is
+// made, so an oversized graph fails at the first step past a limit. Ingestion
+// runs this inside the parse worker, under that worker's timeout and memory cap.
 
 import { diagnostic, sortDiagnostics } from "./diagnostics.mjs";
 import { resourceId } from "./kubernetes.mjs";
@@ -15,6 +21,12 @@ import { pointerToken } from "./strict-json.mjs";
 
 export const EDGE_TYPES = ["routes_to", "selects_pods", "uses_configmap", "uses_secret", "mounts_pvc"];
 export const DEFAULT_MAX_EDGES = 2000;
+/** Evidence items across all edges. A typical chart needs a few per edge. */
+export const DEFAULT_MAX_EVIDENCE = 50_000;
+/** Selector-pair checks across all Service × pod-template pairs. */
+export const DEFAULT_MAX_SELECTOR_CHECKS = 5_000_000;
+
+class GraphLimit extends Error {}
 
 const REFERENCE_TARGETS = {
     configMap: { kind: "ConfigMap", type: "uses_configmap" },
@@ -34,33 +46,63 @@ export function edgeId(from, type, to) {
 const coreId = (kind, namespace, name) => resourceId({ group: "core", kind, scope: "namespaced", namespace, name });
 
 /**
- * @param {object} snapshot  from ingestSubmission: renderId, provenance, resources
- * @param {{ maxEdges?: number }} [options]
+ * @param {object} snapshot  renderId, provenance (only chart is read), resources
+ * @param {{ maxEdges?: number, maxEvidence?: number, maxSelectorChecks?: number }} [options]
  * @returns {{ edges: object[], diagnostics: object[], fatal?: { code: string, message: string } }}
  */
-export function buildEdges(snapshot, { maxEdges = DEFAULT_MAX_EDGES } = {}) {
+export function buildEdges(snapshot, {
+    maxEdges = DEFAULT_MAX_EDGES,
+    maxEvidence = DEFAULT_MAX_EVIDENCE,
+    maxSelectorChecks = DEFAULT_MAX_SELECTOR_CHECKS,
+} = {}) {
+    try {
+        return derive(snapshot, { maxEdges, maxEvidence, maxSelectorChecks });
+    } catch (err) {
+        if (err instanceof GraphLimit) return { fatal: { code: "LIMIT_EXCEEDED", message: err.message } };
+        throw err;
+    }
+}
+
+function derive(snapshot, { maxEdges, maxEvidence, maxSelectorChecks }) {
     const { resources, renderId } = snapshot;
     const chart = snapshot.provenance?.chart ?? null;
     const byId = new Map(resources.map((r) => [r.id, r]));
     const edges = new Map();
+    const seen = new Map(); // edge id -> Set of "objectId\0pointer" already in its evidence
     const diagnostics = [];
+    let evidenceCount = 0;
+    let selectorChecks = 0;
 
-    const evidence = (resource, pointer, field, value) => ({
-        renderId,
-        chart,
-        template: resource.sources[0]?.template ?? null,
-        objectId: resource.id,
-        pointer,
-        field,
-        ...(value !== undefined ? { value } : {}),
-    });
-    const addEdge = (from, type, to, items) => {
+    /** The edge for (from, type, to), created only if the edge budget allows one more. */
+    const edgeFor = (from, type, to) => {
         const id = edgeId(from, type, to);
-        const edge = edges.get(id) ?? { id, from, to, type, evidence: [] };
-        for (const item of items) {
-            if (!edge.evidence.some((e) => e.objectId === item.objectId && e.pointer === item.pointer)) edge.evidence.push(item);
+        let edge = edges.get(id);
+        if (!edge) {
+            if (edges.size >= maxEdges) throw new GraphLimit(`The graph has more than ${maxEdges} edges, the limit for one diagram.`);
+            edge = { id, from, to, type, evidence: [] };
+            edges.set(id, edge);
+            seen.set(id, new Set());
         }
-        edges.set(id, edge);
+        return edge;
+    };
+    /** Adds one evidence item unless the edge already has it; the item is built only after the checks. */
+    const addEvidence = (edge, resource, pointer, field, value) => {
+        const key = `${resource.id}\u0000${pointer}`;
+        const keys = seen.get(edge.id);
+        if (keys.has(key)) return;
+        if (++evidenceCount > maxEvidence) {
+            throw new GraphLimit(`The relationships need more than ${maxEvidence} evidence entries, the limit for one diagram.`);
+        }
+        keys.add(key);
+        edge.evidence.push({
+            renderId,
+            chart,
+            template: resource.sources[0]?.template ?? null,
+            objectId: resource.id,
+            pointer,
+            field,
+            ...(value !== undefined ? { value } : {}),
+        });
     };
     const missing = (resource, pointer, kind, name, what) => {
         diagnostics.push(diagnostic({
@@ -81,12 +123,12 @@ export function buildEdges(snapshot, { maxEdges = DEFAULT_MAX_EDGES } = {}) {
                 missing(ingress, namePointer, "Service", backend.service, "routes to");
                 continue;
             }
-            const items = [evidence(ingress, namePointer, "backend service name", backend.service)];
+            const edge = edgeFor(ingress.id, "routes_to", target);
+            addEvidence(edge, ingress, namePointer, "backend service name", backend.service);
             if (backend.port) {
                 const portKey = "number" in backend.port ? "number" : "name";
-                items.push(evidence(ingress, `${backend.pointer}/port/${portKey}`, `backend port ${portKey}`, backend.port[portKey]));
+                addEvidence(edge, ingress, `${backend.pointer}/port/${portKey}`, `backend port ${portKey}`, backend.port[portKey]);
             }
-            addEdge(ingress.id, "routes_to", target, items);
         }
         for (const pointer of ingress.attributes.resourceBackends ?? []) {
             diagnostics.push(diagnostic({
@@ -101,6 +143,15 @@ export function buildEdges(snapshot, { maxEdges = DEFAULT_MAX_EDGES } = {}) {
     for (const service of resources) {
         if (service.group !== "core" || service.kind !== "Service") continue;
         const selector = service.attributes.selector;
+        if (selector?.incomplete) {
+            // Matching on the entries that were read could claim Pods the full selector does not select.
+            diagnostics.push(diagnostic({
+                code: "SELECTOR_INCOMPLETE", severity: "warning", objectId: service.id, pointer: selector.pointer,
+                message: `Service ${service.name} has a selector that could not be read completely (see its other diagnostics), `
+                    + "so no Pods are inferred for it.",
+            }));
+            continue;
+        }
         const pairs = Object.entries(selector?.matchLabels ?? {});
         if (!pairs.length) {
             diagnostics.push(diagnostic({
@@ -113,14 +164,23 @@ export function buildEdges(snapshot, { maxEdges = DEFAULT_MAX_EDGES } = {}) {
         for (const holder of podHolders) {
             if (holder.namespace !== service.namespace) continue;
             const labels = holder.attributes.podTemplate.labels;
-            if (!pairs.every(([k, v]) => Object.hasOwn(labels, k) && labels[k] === v)) continue;
-            matched++;
-            const items = [];
+            let all = true;
             for (const [k, v] of pairs) {
-                items.push(evidence(service, `${selector.pointer}/${pointerToken(k)}`, `selector ${k}`, v));
-                items.push(evidence(holder, `${holder.attributes.podTemplate.labelsPointer}/${pointerToken(k)}`, `pod label ${k}`, labels[k]));
+                if (++selectorChecks > maxSelectorChecks) {
+                    throw new GraphLimit(`Matching Service selectors to pod labels needs more than ${maxSelectorChecks} comparisons, the limit for one diagram.`);
+                }
+                if (!Object.hasOwn(labels, k) || labels[k] !== v) {
+                    all = false;
+                    break;
+                }
             }
-            addEdge(service.id, "selects_pods", holder.id, items);
+            if (!all) continue;
+            matched++;
+            const edge = edgeFor(service.id, "selects_pods", holder.id);
+            for (const [k, v] of pairs) {
+                addEvidence(edge, service, `${selector.pointer}/${pointerToken(k)}`, `selector ${k}`, v);
+                addEvidence(edge, holder, `${holder.attributes.podTemplate.labelsPointer}/${pointerToken(k)}`, `pod label ${k}`, labels[k]);
+            }
         }
         if (!matched) {
             diagnostics.push(diagnostic({
@@ -140,13 +200,10 @@ export function buildEdges(snapshot, { maxEdges = DEFAULT_MAX_EDGES } = {}) {
                 missing(holder, ref.pointer, kind, ref.name, "references");
                 continue;
             }
-            addEdge(holder.id, type, target, [evidence(holder, ref.pointer, `${kind} reference`, ref.name)]);
+            addEvidence(edgeFor(holder.id, type, target), holder, ref.pointer, `${kind} reference`, ref.name);
         }
     }
 
-    if (edges.size > maxEdges) {
-        return { fatal: { code: "LIMIT_EXCEEDED", message: `The graph has more than ${maxEdges} edges, the limit for one diagram.` } };
-    }
     const sorted = [...edges.values()]
         .map((e) => ({ ...e, evidence: e.evidence.sort((a, b) => compareText(a.objectId, b.objectId) || compareText(a.pointer, b.pointer)) }))
         .sort((a, b) => compareText(a.from, b.from) || compareText(a.type, b.type) || compareText(a.to, b.to));

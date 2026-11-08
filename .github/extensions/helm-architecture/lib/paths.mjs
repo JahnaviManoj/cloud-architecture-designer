@@ -14,7 +14,10 @@ const MAX_PATH_LENGTH = 1024;
 /** True when `target` is `root` itself or below it. Both must be absolute and canonical. */
 export function isInside(root, target) {
     const rel = relative(root, target);
-    return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+    if (rel === "") return true;
+    // Only a whole ".." segment leaves root; a child named "..data" stays inside.
+    // An absolute result means another drive or UNC share on Windows.
+    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 /** Canonical absolute path of the workspace root. */

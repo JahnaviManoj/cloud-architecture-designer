@@ -507,7 +507,7 @@ test("panel POSTs reach the same handlers; other origins, types and actions are 
         ["wrong Host", http(h.url, { method: "POST", path: "actions/inspect_graph", headers: { Host: "attacker.example", Origin: origin, "Content-Type": "application/json" }, body: "{}" }), 403],
         ["preflight", http(h.url, { method: "OPTIONS", path: "actions/inspect_graph", headers: { Origin: "http://evil.example" } }), 405],
         ["POST to state.json", http(h.url, { method: "POST", path: "state.json", headers: { Origin: origin, "Content-Type": "application/json" }, body: "{}" }), 405],
-        ["GET an action", http(h.url, { path: "actions/inspect_graph" }), 404],
+        ["GET an action", http(h.url, { path: "actions/inspect_graph" }), 405], // actions take POST only
     ];
     for (const [label, pending, status] of cases) {
         const res = await pending;
@@ -689,7 +689,7 @@ test("the refresh prompt is built from provenance and names the canvas", async (
         "Re-render the checkout Helm chart at charts/checkout for the prod profile in namespace shop with the values files "
         + "values/common.yaml, values/prod.yaml (in that order), write a fresh submission under .cache/helm-architecture/, "
         + "and submit it to the Helm Architecture canvas.");
-    assert.ok(s.stage >= 3);
+    assert.equal("stage" in s, false, "releases are identified by version, not a development stage");
     assert.equal(s.workspaceRoot, ROOT);
 });
 

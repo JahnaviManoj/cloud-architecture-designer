@@ -5,7 +5,8 @@
 //   - the destination directory is created if needed and checked after
 //     resolving links: it must still be below the workspace's docs/diagrams/
 //   - files are written to a temporary file in the same directory, flushed,
-//     checked once more by the caller (beforeCommit), then renamed into place
+//     checked by the caller (beforeCommit) right before each rename attempt,
+//     then renamed into place
 //   - writers are serialized per canonical output path, across all instances
 //     in this process
 //   - the docs update replaces only the bytes between one exact, ordered pair
@@ -89,9 +90,12 @@ export async function withPathLock(key, fn) {
 
 /**
  * Writes `bytes` to `dir/name` through a flushed temporary file and a rename.
- * `beforeCommit` runs after the temporary file is complete and may throw to abort.
+ * `beforeCommit` runs synchronously right before every rename attempt, including
+ * retries after a busy destination, and may throw to abort; the temporary file
+ * is then removed and the destination is left as it was. `rename` is the
+ * filesystem call that commits (injectable for tests).
  */
-export async function writeAtomic(dir, name, bytes, { beforeCommit } = {}) {
+export async function writeAtomic(dir, name, bytes, { beforeCommit, rename = renameSync } = {}) {
     const final = join(dir, name);
     if (lstatSync(final, { throwIfNoEntry: false })?.isDirectory()) {
         throw new CodedError("WRITE_FAILED", `${name} exists and is a folder; nothing was written.`);
@@ -109,16 +113,18 @@ export async function writeAtomic(dir, name, bytes, { beforeCommit } = {}) {
         throw new CodedError("WRITE_FAILED", `${name} could not be written.`);
     }
     closeSync(fd);
-    try {
-        beforeCommit?.();
-    } catch (err) {
-        rmSync(temp, { force: true });
-        throw err;
-    }
     // On Windows a reader (an editor preview, a virus scanner) can hold the old file briefly.
     for (let attempt = 0; ; attempt++) {
+        // Checked again on every attempt: the state can change during a retry delay.
+        // Nothing awaits between this check and the rename.
         try {
-            renameSync(temp, final);
+            beforeCommit?.();
+        } catch (err) {
+            rmSync(temp, { force: true });
+            throw err;
+        }
+        try {
+            rename(temp, final);
             return;
         } catch (err) {
             if (attempt < 5 && ["EPERM", "EBUSY", "EACCES"].includes(err?.code)) {
@@ -184,14 +190,18 @@ function lines(text) {
 
 /**
  * Replaces the section between the release/profile marker lines with `snippet`.
+ * `isCancelled` is checked before waiting for the file, again once it is held,
+ * and right before every rename attempt: when it returns true, nothing is written.
  * `onBeforeCommit` is a test hook that runs just before the final re-read.
  * @returns {Promise<{ docsStatus: string, docsMessage?: string }>}
- *   updated | unchanged | missing_or_ambiguous | conflict | write_failed
+ *   updated | unchanged | missing_or_ambiguous | conflict | write_failed | cancelled
  */
-export async function updateDocsSection(workspaceRoot, provenance, snippet, { onBeforeCommit } = {}) {
+export async function updateDocsSection(workspaceRoot, provenance, snippet, { onBeforeCommit, isCancelled = () => false } = {}) {
+    const shown = DOCS_FILE.join("/");
+    const cancelled = { docsStatus: "cancelled", docsMessage: `The canvas was closed before ${shown} was updated; it was left as it is.` };
+    if (isCancelled()) return cancelled;
     const root = realWorkspaceRoot(workspaceRoot);
     const path = join(root, ...DOCS_FILE);
-    const shown = DOCS_FILE.join("/");
     let realPath;
     try {
         realPath = realpathSync.native(path);
@@ -201,6 +211,7 @@ export async function updateDocsSection(workspaceRoot, provenance, snippet, { on
     if (!isInside(root, realPath)) return { docsStatus: "missing_or_ambiguous", docsMessage: `${shown} links outside the workspace.` };
 
     return withPathLock(realPath, async () => {
+        if (isCancelled()) return cancelled; // closed while another writer held the file
         const original = readDocs(realPath);
         if (!original) return { docsStatus: "missing_or_ambiguous", docsMessage: `${shown} is not a readable file of at most ${MAX_DOCS_BYTES} bytes.` };
         let text;
@@ -229,11 +240,13 @@ export async function updateDocsSection(workspaceRoot, provenance, snippet, { on
             await writeAtomic(dirname(realPath), basename(realPath), updated, {
                 beforeCommit: () => {
                     onBeforeCommit?.();
+                    if (isCancelled()) throw new CodedError("DOCS_CANCELLED", "cancelled");
                     const now = readDocs(realPath);
                     if (!now || !now.equals(original)) throw new CodedError("DOCS_CONFLICT", "changed");
                 },
             });
         } catch (err) {
+            if (err?.code === "DOCS_CANCELLED") return cancelled;
             if (err?.code === "DOCS_CONFLICT") {
                 return { docsStatus: "conflict", docsMessage: `${shown} changed while it was being updated; it was left as it is.` };
             }

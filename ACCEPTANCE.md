@@ -367,7 +367,7 @@ Run 1–5 in a PowerShell terminal at the repository root. **Commit stage 4 befo
 
 ## Stage 5: Test the package and release
 
-**Status: in progress.** Automated checks pass. Your checks 1–5, the CI run (6) and the clean-install exit test in VS Code (7–12) are pending. The release is not marked ready until they pass.
+**Status: passed (2026-11-04). Release 1.0.0 is ready.** Automated checks pass, and your checks 1–5, the CI run (6) and the clean-install exit test in VS Code (7–12) passed.
 
 Decisions (2026-11-04):
 - **1a.** Playwright runs its own pinned Chromium and WebKit builds; the Edge channel and its screenshots were removed.
@@ -377,10 +377,10 @@ Decisions (2026-11-04):
 | Checklist item | Status |
 | --- | --- |
 | Pin extension dependencies; document installation and test commands; Helm only for agent-side rendering; test the installed extension with no Helm on its PATH | Done. Exact pins and integrity checked by `npm run package` and `stage5.test.mjs`. README "Two separate setups"; `INSTALL.md` ships in the package. `package:verify` runs the unpacked extension with an empty PATH. |
-| Package the entry, discovery metadata, local panel assets and fixed render worker; verify discovery from a clean install | Done (automated): `npm run package`, `npm run package:verify`. Pending: VS Code discovery from a clean folder (steps 7–8). |
-| Documented commands for unit and contract tests, Playwright and packaging, run against the release fixture; Chromium and WebKit with failure traces kept | Done locally. Pending: CI (step 6). |
+| Package the entry, discovery metadata, local panel assets and fixed render worker; verify discovery from a clean install | Done: `npm run package`, `npm run package:verify`, and VS Code discovered the extension from a clean folder (steps 7–8). |
+| Documented commands for unit and contract tests, Playwright and packaging, run against the release fixture; Chromium and WebKit with failure traces kept | Done locally and in CI (step 6), with Linux reference screenshots compared on every push. |
 | Overlapping renders, two instances, recovery from failure, path escapes and the secret sentinel | Done: `reliability.spec.mjs` in both browsers, plus `stage3` and `stage4` unit tests and `package:verify`. |
-| **Exit test** | Pending: your steps 7–12. |
+| **Exit test** | Passed: your steps 7–12. |
 
 ### Release 1.0.0
 
@@ -400,7 +400,11 @@ Decisions (2026-11-04):
 | Chromium (Playwright build 1248) | 156.0.8078.4 | `browser.version()` |
 | WebKit (Playwright build 2370) | 27.2 | `browser.version()` |
 | Node.js for development and tests | v24.13.0 | `node --version` |
-| CI | `ubuntu-latest` and `windows-latest`, Node.js 24, Helm v4.3.1. Actions on the Node 24 runtime: `checkout@v7`, `setup-node@v7`, `cache@v6`, `upload-artifact@v7`, `azure/setup-helm@v5` (the `@v4` versions ran on Node 20 and gave deprecation warnings on the first run). Job time limits 15 min, visual 20 min; Playwright stops after 5 failures in CI. Unit tests run on Node.js 24 (the line VS Code's host uses) and 26 (the newest LTS, 26.13.0). The visual job runs in `mcr.microsoft.com/playwright:v1.64.1-noble`, with browsers, system packages and fonts preinstalled. The first run had installed those at run time and was still going after 19 minutes | `.github/workflows/ci.yml` |
+| VS Code (clean-install test) | 1.145.0 user setup, commit `a717861c`, 2026-11-03; Electron 43.8.3, Chromium 150.0.7871.250, V8 15.0.245.31 | Help → About |
+| Node.js in the extension host | 24.22.1, the same as stage 0 | Help → About |
+| Copilot in the host | `@github/copilot` 1.0.103, `@github/copilot-sdk` 1.0.27 (build `g3219c66`). Stage 0's bundle reported `0.0.0-dev`; this build carries a release number | Help → About |
+| OS | Windows_NT x64 10.0.26300 | Help → About |
+| CI | `ubuntu-latest` and `windows-latest`, Node.js 24, Helm v4.3.1. Actions on the Node 24 runtime: `checkout@v7`, `setup-node@v7`, `upload-artifact@v7`, `azure/setup-helm@v5` (the `@v4` versions ran on Node 20 and gave deprecation warnings on the first run). Job time limits 15 min, visual 20 min; Playwright stops after 5 failures in CI. Unit tests run on Node.js 24 (the line VS Code's host uses) and 26 (the newest LTS, 26.13.0). The visual job runs in `mcr.microsoft.com/playwright:v1.64.1-noble`, with browsers, system packages and fonts preinstalled. The first run had installed those at run time and was still going after 19 minutes | `.github/workflows/ci.yml` |
 
 ### Automated results (2026-11-04)
 
@@ -420,12 +424,14 @@ Decisions (2026-11-04):
 
 The new Chromium and WebKit references (26 images) match the reviewed Edge ones in layout. WebKit draws the select boxes in its own native style, which is why each browser keeps separate references. Neither shows clipping or horizontal scroll at 420 px, in light or dark.
 
+The Linux references (26 images, `*-chromium-linux.png` and `*-webkit-linux.png`) came from the CI run with update-screenshots ticked, and you reviewed them before committing. The magenta bars in the compare screenshots are Playwright masks over the snapshot pickers and the comparison heading, which hold render IDs and receipt times that change on every run.
+
 ### Findings
 
 - **Network guard and loopback.** Binding the panel server to `127.0.0.1` resolves that literal through `dns.lookup`. The guard used by `proof:offline` and `package:verify` now lets loopback IP literals through and still blocks every other lookup and every outgoing connection.
 - **Line endings and the archive.** `.gitattributes` pins LF for `.github/extensions/helm-architecture/**`, so a checkout on any OS packages the same bytes. The archive SHA-256 also depends on the zlib in Node.js; the per-file SHA-256 list is the platform-independent identity.
 - **Stage 2's Markdown preview file** is now written per browser, as `test-results/stage2/<browser>/preview.md`.
-- **Linux screenshots** cannot be produced on this machine. CI skips the comparison, with a warning, until you commit the reviewed `linux-screenshots` artifact (step 6).
+- **Linux screenshots** cannot be produced on this machine, so CI produced them (step 6). To refresh them after an intended visual change, run the workflow with update-screenshots ticked, review the `linux-screenshots` artifact, and commit it.
 - **Copilot app.** Only VS Code desktop is tested. The specification asks for a separate Copilot app smoke test before claiming compatibility with that host, so none is claimed.
 
 ### Exit test: your checks
@@ -440,7 +446,7 @@ Run 1–5 in PowerShell at the repository root.
 | 4 | `npm run package:verify` | `27 passed, 0 failed` |
 | 5 | Open `dist\helm-architecture-1.0.0.files.json` | `"version": "1.0.0"`, 308 entries under `files`, every path starting with `.github/extensions/helm-architecture/` |
 | 6 | Commit and push. On GitHub, open **Actions** → **ci** and check the run. Then click **Run workflow** with **update-screenshots** ticked; download the `linux-screenshots` artifact, look at the images, copy them into `test/visual/screenshots/`, commit and push again. | First push: `unit` (2), `fixtures`, `visual` (with a warning that screenshots were skipped) and `package` (2) all green. After the Linux screenshots are committed, `visual` compares them and stays green |
-| 7 | `npm run package:workspace -- D:\hc-clean` | "Clean workspace ready: D:\hc-clean" |
+| 7 | `npm run package:workspace -- <folder>`: any new or empty folder outside this repository (for example `D:\hc-clean`; quote paths with spaces). Use it in place of `D:\hc-clean` in steps 8–11 | "Clean workspace ready: <folder>" |
 | 8 | In VS Code: **File → Open Folder…** → `D:\hc-clean` (a new window). Open a new local Copilot chat and ask: *Open the Helm Architecture canvas.* | The canvas opens; its subtitle says **Version 1.0.0**; Environment → Workspace root is `D:\hc-clean` |
 | 9 | Ask: *Render the checkout chart with prod values and submit it to the Helm Architecture canvas.* | Revision 1, 5 resources and 3 relationships; Snapshot → Manifest SHA-256 `33ca12bcbfd6765a7cc50c0a5b77a8ef810cc4d23c08ba1aae1c5e6d642136cb` |
 | 10 | Ask: *Why does the checkout Service connect to the Deployment?* Then: *Hide Secrets and lay the diagram out left to right.* | The answer cites `app=checkout` at `/spec/selector/app` and `/spec/template/metadata/labels/app`. Revision 2, "1 resources and 1 relationships hidden", left to right |
@@ -449,3 +455,4 @@ Run 1–5 in PowerShell at the repository root.
 
 | Date | Steps passed | Notes |
 | --- | --- | --- |
+| 2026-11-04 | 1–12 | All passed, as you reported. CI was green on every job, and after the Linux screenshots were committed, `visual` compared them with no warning. The clean install was in a folder you chose, opened in VS Code 1.145.0 with Node.js 24.22.1 and `@github/copilot-sdk` 1.0.27 (see Versions). |

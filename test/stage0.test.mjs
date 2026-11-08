@@ -12,8 +12,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
 import {
-    RenderJobs, buildProofGraph, assembleSvg, checkRendererAssets, escapeHtmlLabel,
+    RenderJobs, buildProofGraph, assembleSvg, checkRendererAssets,
 } from "../.github/extensions/helm-architecture/lib/renderer.mjs";
+import { escapeHtmlLabel } from "../.github/extensions/helm-architecture/lib/dot-label.mjs";
 import { loadIconRegistry } from "../.github/extensions/helm-architecture/lib/icons.mjs";
 import { findSvgProblems } from "../.github/extensions/helm-architecture/lib/svg-safety.mjs";
 

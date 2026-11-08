@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { resolveIcon, resolveIconRef } from "./icons.mjs";
 import { findSvgProblems } from "./svg-safety.mjs";
 import { WorkerJobs, CodedError, ASSETS_HINT } from "./worker-jobs.mjs";
+import { escapeHtmlLabel } from "./dot-label.mjs";
 
 export const DEFAULT_RENDER_TIMEOUT_MS = 15_000;
 const ICON_SIZE_PT = 36; // 48 CSS px
@@ -71,22 +72,6 @@ export class RenderJobs extends WorkerJobs {
         this.graphvizVersion = graphvizVersion;
         return output;
     }
-}
-
-/**
- * Text placed inside a Graphviz HTML-like label. Backslashes are doubled
- * because Graphviz expands \N, \G and \E (node, graph, edge names) even
- * inside HTML labels; XML entities alone do not prevent that.
- */
-export function escapeHtmlLabel(text) {
-    return String(text)
-        .replace(/[\r\n\t]+/g, " ")
-        .replace(/\\/g, "\\\\")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
 }
 
 /** Stage 0 proof graph: one resource drawn as icon, kind and name. */

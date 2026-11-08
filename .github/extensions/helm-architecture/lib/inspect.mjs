@@ -14,8 +14,11 @@ import { EDGE_STYLES } from "./diagram.mjs";
 import { CodedError } from "./worker-jobs.mjs";
 
 export const PAGE_SIZE = 25;
-export const MAX_EVIDENCE = 25;
-export const MAX_RELATIONSHIPS = 25;
+/**
+ * Entries per list in a bounded detail (boundDetail): evidence, attribute lists,
+ * and outgoing and incoming relationships all use this one cap.
+ */
+export const MAX_DETAIL_ENTRIES = 25;
 export const MAX_DETAIL_RESPONSE_BYTES = 16 * 1024;
 
 const MEANING = {

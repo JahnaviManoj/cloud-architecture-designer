@@ -40,6 +40,7 @@ This repository has the Copilot canvas **Helm Architecture**, that draws Kuberne
 - **Changing the view:** call `set_view` with the latest `revision` and only the fields to change: `groupBy`, `direction`, or `hiddenKinds` (the complete list of kinds to hide).
   - On `STALE_REVISION`, read the current revision with `inspect_graph` and retry.
 - **Reading full details:** when a response has `detailsPath`, the complete details are in that workspace JSON file. Read it with your file tools.
+  - `diagnosticCount` is always the full number of diagnostics. A report keeps at most 1000; `diagnosticsRetainedTruncated: true` means more were produced than it lists.
 - **What the canvas shows:** the diagram is declared, client-rendered configuration, not the state of a cluster. Secret and ConfigMap contents are never read.
 
 ## Compare submissions

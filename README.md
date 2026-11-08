@@ -76,6 +76,24 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs four jobs:
 
 The visual job compares Linux screenshots once they are committed. To create them, run the workflow manually with **update-screenshots**, then download, review and commit the `linux-screenshots` artifact.
 
+## Real-world test chart: Harbor
+
+Besides the small checkout test chart, the extension was tested against a real, public Helm chart: **[goharbor/harbor-helm](https://github.com/goharbor/harbor-helm)**, the official chart for the Harbor container registry.
+
+Five profiles were rendered, each with its own `manifests.yaml`, `contract.json` and `expected.json`:
+
+| Profile | Values | What it tests |
+| --- | --- | --- |
+| `staging` | common, staging | Ingress entry, internal Postgres and Redis |
+| `prod` | common, prod | External DB and Redis, scaled replicas, PVCs, PDBs, a `ServiceMonitor`, a pre-upgrade hook `Job` |
+| `nodeport` | common, nodeport | No Ingress: traffic enters through a NodePort Service |
+| `gateway` | common, gateway | An `HTTPRoute` entry point (a custom kind) |
+| `chart-defaults` | none | The chart exactly as shipped |
+
+[test/fixtures/harbor/variants/](test/fixtures/harbor/variants/) adds 17 edge cases made from `prod`, such as a broken selector, a missing Secret, a digest mismatch and malformed YAML. Each one checks that the canvas draws the right warning or rejects the submission with the right error.
+
+The rendered files are committed, so `npm test` runs [test/harbor.test.mjs](test/harbor.test.mjs) against them without Helm. How to re-render them, and the upstream chart quirks found along the way, are in [test/fixtures/harbor/README.md](test/fixtures/harbor/README.md). What to check by hand is in [test/fixtures/harbor/TESTING.md](test/fixtures/harbor/TESTING.md).
+
 ## Submission contract (schema version 1)
 
 The agent writes the manifest first and the contract last, into a fresh directory inside the workspace (for example `.cache/helm-architecture/checkout-prod-001/`). `manifestPath` is relative to the contract's directory, and `manifestSha256` is the SHA-256 of the manifest's exact bytes.
@@ -141,6 +159,7 @@ Ceilings:
 docs/                  the checkout architecture page and its published diagram
 test/                  node:test suites, one per stage
 test/fixtures/         the checkout chart, its rendered output and edge-case variants (see its README)
+test/fixtures/harbor/  real goharbor/harbor-helm output: five profiles and 17 variants (see its README)
 test/reference/        the accepted prod SVG, compared byte for byte
 test/visual/           Playwright specs, the harness client and accepted screenshots
 scripts/               development tools: ingest, fixtures, icons, Helm-free tests, offline proof,

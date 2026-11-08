@@ -4,8 +4,9 @@
 //   2. validate the contract strictly
 //   3. resolve manifestPath relative to the contract's directory, read it once (10 MiB ceiling)
 //   4. verify SHA-256 over those exact bytes, before any parsing
-//   5. parse and project the same bytes in a worker (15 s ceiling)
-//   6. derive relationships (graph.mjs) under an opaque render ID, and assign receivedAt
+//   5. parse and project the same bytes, and derive relationships (graph.mjs)
+//      under an opaque render ID, in a worker (15 s ceiling, bounded memory)
+//   6. assign receivedAt
 //
 // The caller (CanvasInstance) lays out the diagram next and installs the
 // snapshot only if that succeeds too.
@@ -20,8 +21,9 @@ import { parseContract } from "./contract.mjs";
 import { displayPath, readWorkspaceFile, realWorkspaceRoot, resolveRelative } from "./paths.mjs";
 import { DEFAULT_PARSE_LIMITS } from "./manifests.mjs";
 import { SCOPE_MAP_VERSION } from "./kubernetes.mjs";
-import { DEFAULT_MAX_EDGES, buildEdges } from "./graph.mjs";
+import { DEFAULT_MAX_EDGES, DEFAULT_MAX_EVIDENCE, DEFAULT_MAX_SELECTOR_CHECKS } from "./graph.mjs";
 import { MAX_RETAINED_DIAGNOSTICS, boundDiagnostics, sortDiagnostics } from "./diagnostics.mjs";
+import { validateSubmitInput } from "./action-inputs.mjs";
 
 export const DEFAULT_LIMITS = Object.freeze({
     contractBytes: 64 * 1024,
@@ -29,6 +31,8 @@ export const DEFAULT_LIMITS = Object.freeze({
     parseTimeoutMs: 15_000,
     ...DEFAULT_PARSE_LIMITS,
     maxEdges: DEFAULT_MAX_EDGES,
+    maxEvidence: DEFAULT_MAX_EVIDENCE,
+    maxSelectorChecks: DEFAULT_MAX_SELECTOR_CHECKS,
 });
 
 const PARSE_WORKER_URL = new URL("./parse-worker.mjs", import.meta.url);
@@ -47,27 +51,15 @@ export class ParseJobs extends WorkerJobs {
         });
     }
 
-    /** Transfers the bytes to the worker; `bytes` is unusable afterwards. */
-    parse(bytes, options) {
+    /**
+     * Parses a private copy of `bytes` in the worker. With `graph`
+     * ({ renderId, chart, limits }), the worker also derives the relationships
+     * and the result carries them as `graph: { edges, diagnostics }`.
+     */
+    parse(bytes, options, graph) {
         const owned = new Uint8Array(bytes); // a private copy whose buffer can be transferred
-        return this.run({ bytes: owned.buffer, options }, [owned.buffer]);
+        return this.run({ bytes: owned.buffer, options, graph }, [owned.buffer]);
     }
-}
-
-/** Validates the action input shape: exactly { contractPath: string }. */
-export function validateSubmitInput(input) {
-    const value = input ?? {};
-    if (typeof value !== "object" || Array.isArray(value)) {
-        throw new CodedError("INVALID_INPUT", "Input must be an object with one property, contractPath.");
-    }
-    const unexpected = Object.keys(value).filter((k) => k !== "contractPath");
-    if (unexpected.length) {
-        throw new CodedError("INVALID_INPUT", `Unexpected properties: ${unexpected.slice(0, 5).join(", ")}. Only contractPath is accepted.`);
-    }
-    if (typeof value.contractPath !== "string") {
-        throw new CodedError("INVALID_INPUT", "contractPath is required and must be a string.");
-    }
-    return value.contractPath;
 }
 
 export const newRenderId = () => "r-" + randomBytes(8).toString("hex");
@@ -102,16 +94,18 @@ export async function ingestSubmission({
             });
     }
 
+    const renderId = makeRenderId();
     const parsed = await parseJobs.parse(manifestFile.buffer, {
         defaultNamespace: contract.provenance.namespace,
         maxDocuments: limits.maxDocuments,
         maxAliasCount: limits.maxAliasCount,
         maxResources: limits.maxResources,
+    }, {
+        renderId,
+        chart: contract.provenance.chart ?? null,
+        limits: { maxEdges: limits.maxEdges, maxEvidence: limits.maxEvidence, maxSelectorChecks: limits.maxSelectorChecks },
     });
-
-    const renderId = makeRenderId();
-    const graph = buildEdges({ renderId, provenance: contract.provenance, resources: parsed.resources }, { maxEdges: limits.maxEdges });
-    if (graph.fatal) throw new CodedError(graph.fatal.code, graph.fatal.message);
+    const { graph } = parsed;
 
     const diagnostics = sortDiagnostics([...parsed.diagnostics, ...graph.diagnostics]);
     return {
@@ -125,19 +119,22 @@ export async function ingestSubmission({
         scopeMapVersion: SCOPE_MAP_VERSION,
         resources: parsed.resources,
         edges: graph.edges,
+        // At most MAX_RETAINED_DIAGNOSTICS are kept; diagnosticTotal is how many there were.
         diagnostics: diagnostics.slice(0, MAX_RETAINED_DIAGNOSTICS),
+        diagnosticTotal: diagnostics.length,
         diagnosticsRetainedTruncated: diagnostics.length > MAX_RETAINED_DIAGNOSTICS,
         counts: countsOf(parsed.resources, graph.edges),
     };
 }
 
 function countsOf(resources, edges) {
-    const byKind = {};
-    for (const r of resources) byKind[r.kind] = (byKind[r.kind] ?? 0) + 1;
+    // A Map, not {}: a kind such as "constructor" must not read an inherited Object property.
+    const byKind = new Map();
+    for (const r of resources) byKind.set(r.kind, (byKind.get(r.kind) ?? 0) + 1);
     return {
         nodes: resources.length,
         edges: edges.length,
-        byKind: Object.fromEntries(Object.entries(byKind).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+        byKind: Object.fromEntries([...byKind].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
     };
 }
 
@@ -150,6 +147,7 @@ export function snapshotSummary(snapshot) {
         manifestBytes: snapshot.manifestBytes,
         provenance: snapshot.provenance,
         counts: snapshot.counts,
+        diagnosticTotal: snapshot.diagnosticTotal,
     };
 }
 
@@ -171,7 +169,7 @@ export function submissionResponseFields(snapshot) {
             byKind: Object.fromEntries(kinds.slice(0, MAX_INLINE_KINDS)),
             ...(kinds.length > MAX_INLINE_KINDS ? { otherKinds: kinds.length - MAX_INLINE_KINDS } : {}),
         },
-        ...boundDiagnostics(snapshot.diagnostics),
+        ...boundDiagnostics(snapshot.diagnostics, undefined, snapshot.diagnosticTotal),
     };
 }
 

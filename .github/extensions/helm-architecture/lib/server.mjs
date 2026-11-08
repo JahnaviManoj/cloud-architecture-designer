@@ -35,6 +35,11 @@ const COMMON_HEADERS = {
     "Content-Security-Policy": PANEL_CSP,
 };
 
+/** The methods a token-relative path supports: actions take POST, everything else is read-only. */
+export function allowedMethods(relative) {
+    return relative.startsWith("actions/") ? ["POST"] : ["GET", "HEAD"];
+}
+
 function tokenMatches(candidate, token) {
     const a = Buffer.from(candidate ?? "");
     const b = Buffer.from(token);
@@ -80,8 +85,8 @@ export async function startInstanceServer(route, { onAction } = {}) {
         const sendJson = (status, body) => send(res, status, "application/json", JSON.stringify(body), "POST");
         const reject = (status, error) => sendJson(status, { ok: false, code: "REQUEST_REJECTED", message: error });
 
-        if (!relative.startsWith("actions/")) {
-            res.setHeader("Allow", "GET, HEAD");
+        if (!allowedMethods(relative).includes("POST")) {
+            res.setHeader("Allow", allowedMethods(relative).join(", "));
             return reject(405, "Method not allowed.");
         }
         const name = relative.slice("actions/".length);
@@ -128,8 +133,9 @@ export async function startInstanceServer(route, { onAction } = {}) {
             });
             return;
         }
-        if (req.method !== "GET" && req.method !== "HEAD") {
-            res.setHeader("Allow", "GET, HEAD, POST");
+        const allowed = allowedMethods(relative);
+        if (!allowed.includes(req.method)) {
+            res.setHeader("Allow", allowed.join(", "));
             return send(res, 405, "text/plain", "Method not allowed", req.method);
         }
         let result;

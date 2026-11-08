@@ -12,25 +12,31 @@
 //   - after a failure the last good image stays, labelled with its own revision, and stays inspectable
 
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { startInstanceServer } from "./server.mjs";
+import { panelAssetProvider } from "./panel-assets.mjs";
+import {
+    validateClearSelectionInput, validateCompareInput, validateInspectInput, validatePublishInput, validateSetViewInput,
+} from "./action-inputs.mjs";
 import { RenderJobs, assembleSvg } from "./renderer.mjs";
 import {
     DEFAULT_LIMITS, ParseJobs, fitResponse, ingestSubmission, snapshotSummary, submissionResponseFields,
 } from "./ingest.mjs";
 import { CodedError } from "./worker-jobs.mjs";
-import { MAX_INLINE_DIAGNOSTICS, MAX_RETAINED_DIAGNOSTICS, boundDiagnostics, isPrintable, safeText, sortDiagnostics } from "./diagnostics.mjs";
+import { MAX_INLINE_DIAGNOSTICS, MAX_RETAINED_DIAGNOSTICS, boundDiagnostics, safeText, sortDiagnostics } from "./diagnostics.mjs";
 import { DEFAULT_VIEW, normalizeView, projectView } from "./view.mjs";
 import { buildDiagram } from "./diagram.mjs";
 import { ReportStore } from "./reports.mjs";
 import {
-    CursorCodec, MAX_DETAIL_RESPONSE_BYTES, MAX_EVIDENCE, PAGE_SIZE, boundDetail, elementDetail, outlineEntries,
+    CursorCodec, MAX_DETAIL_ENTRIES, MAX_DETAIL_RESPONSE_BYTES, PAGE_SIZE, boundDetail, elementDetail, outlineEntries,
 } from "./inspect.mjs";
 import { COMPARED_FIELDS_NOTE, compareGraphs } from "./compare.mjs";
 import {
     defaultTarget, markdownEmbed, parseTarget, prepareDiagramDir, updateDocsSection, withPathLock, writeAtomic,
 } from "./publish.mjs";
+
+/** Panel files, read once per process when the first instance starts. */
+const defaultPanelAssets = panelAssetProvider();
 
 /** Inline changes in a compare_snapshots response; the complete list goes to a report file. */
 export const MAX_INLINE_CHANGES = 25;
@@ -44,87 +50,6 @@ export const MAX_SNAPSHOTS = 10;
 export const PANEL_ACTIONS = new Set(["inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "clear_selection"]);
 /** Actions registered with Copilot. */
 export const AGENT_ACTIONS = new Set(["submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram"]);
-
-const PANEL_DIR = new URL("../panel/", import.meta.url);
-const PANEL_FILES = {
-    "index.html": "text/html; charset=utf-8",
-    "panel.css": "text/css; charset=utf-8",
-    "panel.js": "text/javascript; charset=utf-8",
-    "fixture.svg": "image/svg+xml",
-};
-const panelAssets = new Map(
-    Object.entries(PANEL_FILES).map(([name, type]) => [name, { type, body: readFileSync(new URL(name, PANEL_DIR)) }]),
-);
-
-const RENDER_ID = /^r-[0-9a-f]{16}$/;
-const MAX_ID_LENGTH = 2048;
-const MAX_CURSOR_LENGTH = 512;
-
-/** Checks that `input` is a plain object with only `allowed` keys. Returns the object. */
-function objectInput(input, allowed) {
-    const value = input ?? {};
-    if (typeof value !== "object" || Array.isArray(value)) {
-        throw new CodedError("INVALID_INPUT", "Input must be a JSON object.");
-    }
-    const unexpected = Object.keys(value).filter((k) => !allowed.includes(k));
-    if (unexpected.length) {
-        throw new CodedError("INVALID_INPUT",
-            `Unexpected properties: ${unexpected.slice(0, 5).map((k) => safeText(k, 40)).join(", ")}. Accepted: ${allowed.join(", ")}.`);
-    }
-    return value;
-}
-
-export function validateInspectInput(input) {
-    const value = objectInput(input, ["renderId", "id", "cursor"]);
-    if (typeof value.renderId !== "string" || !RENDER_ID.test(value.renderId)) {
-        throw new CodedError("INVALID_INPUT", "renderId is required: the renderId returned by the latest submit_manifests call.");
-    }
-    if (value.id !== undefined && (typeof value.id !== "string" || !value.id || value.id.length > MAX_ID_LENGTH || !isPrintable(value.id))) {
-        throw new CodedError("INVALID_INPUT", "id must be a resource ID or relationship ID taken from the outline.");
-    }
-    if (value.cursor !== undefined && (typeof value.cursor !== "string" || value.cursor.length > MAX_CURSOR_LENGTH)) {
-        throw new CodedError("INVALID_INPUT", "cursor must be the nextCursor value from a previous inspect_graph response.");
-    }
-    if (value.id !== undefined && value.cursor !== undefined) {
-        throw new CodedError("INVALID_INPUT", "Pass either id (one element) or cursor (the next outline page), not both.");
-    }
-    return value;
-}
-
-export function validateSetViewInput(input) {
-    const value = objectInput(input, ["expectedRevision", "changes"]);
-    if (!Number.isSafeInteger(value.expectedRevision) || value.expectedRevision < 0) {
-        throw new CodedError("INVALID_INPUT", "expectedRevision is required: the current revision, a whole number.");
-    }
-    const changes = value.changes;
-    if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
-        throw new CodedError("INVALID_INPUT", "changes is required: an object with any of groupBy, direction and hiddenKinds.");
-    }
-    objectInput(changes, ["groupBy", "direction", "hiddenKinds"]);
-    return value;
-}
-
-export function validateCompareInput(input) {
-    const value = objectInput(input, ["baseRenderId", "targetRenderId"]);
-    for (const key of ["baseRenderId", "targetRenderId"]) {
-        if (typeof value[key] !== "string" || !RENDER_ID.test(value[key])) {
-            throw new CodedError("INVALID_INPUT", `${key} is required: a renderId returned by submit_manifests.`);
-        }
-    }
-    return value;
-}
-
-export function validatePublishInput(input) {
-    const value = objectInput(input, ["expectedRevision", "target", "updateDocs"]);
-    if (!Number.isSafeInteger(value.expectedRevision) || value.expectedRevision < 0) {
-        throw new CodedError("INVALID_INPUT", "expectedRevision is required: the revision whose image should be published.");
-    }
-    if (value.updateDocs !== undefined && typeof value.updateDocs !== "boolean") {
-        throw new CodedError("INVALID_INPUT", "updateDocs must be true or false.");
-    }
-    if (value.target !== undefined) parseTarget(value.target);
-    return value;
-}
 
 /** Provenance trimmed for responses: lists and strings bounded. */
 function provenanceSummary(p) {
@@ -164,6 +89,8 @@ export class CanvasInstance {
     /** Presentation settings; kept across submissions. */
     view = DEFAULT_VIEW;
     errorDiagnostics = [];
+    /** How many diagnostics the last failure had; errorDiagnostics keeps at most MAX_RETAINED_DIAGNOSTICS. */
+    errorDiagnosticTotal = 0;
     /** Workspace-relative report of the last failure's complete diagnostics, if it had more than the inline limit. */
     errorDetailsPath = null;
     /** renderId -> snapshot, oldest first. */
@@ -179,9 +106,18 @@ export class CanvasInstance {
     #requestSeq = 0;
     #viewQueue = Promise.resolve();
     #disposed = false;
+    #panelAssets;
+    /** Panel files (name -> { type, body }), loaded by start(). */
+    #assets = new Map();
 
-    constructor({ instanceId, registry, rendererCheck, timeoutMs, environment, workspaceRoot, limits = DEFAULT_LIMITS, now }) {
+    constructor({
+        instanceId, registry, rendererCheck, timeoutMs, environment, workspaceRoot, limits = DEFAULT_LIMITS, now,
+        version = null, panelAssets = defaultPanelAssets,
+    }) {
         this.instanceId = instanceId;
+        /** The extension's release version, shown by the panel. */
+        this.version = version;
+        this.#panelAssets = panelAssets;
         this.registry = registry;
         this.rendererCheck = rendererCheck;
         this.environment = environment;
@@ -197,7 +133,12 @@ export class CanvasInstance {
         }
     }
 
+    /**
+     * Loads the panel files and starts the loopback server.
+     * @throws {CodedError} PANEL_ASSETS_MISSING when a panel file cannot be read; nothing is started then
+     */
     async start() {
+        this.#assets = this.#panelAssets.load();
         this.server = await startInstanceServer((path) => this.#route(path), {
             onAction: (name, input) => (PANEL_ACTIONS.has(name) ? this.handleAction(name, input) : null),
         });
@@ -213,7 +154,7 @@ export class CanvasInstance {
     }
 
     #route(path) {
-        if (panelAssets.has(path)) return panelAssets.get(path);
+        if (this.#assets.has(path)) return this.#assets.get(path);
         if (path === "state.json") return { type: "application/json", body: JSON.stringify(this.snapshot()) };
         if (path === "diagram.svg" && this.svg) return { type: "image/svg+xml", body: this.svg };
         return null;
@@ -248,7 +189,7 @@ export class CanvasInstance {
         const active = this.activeSnapshot;
         return {
             canvas: "helm-architecture",
-            stage: 4,
+            version: this.version,
             status: this.status,
             revision: this.revision,
             renderId: this.activeRenderId,
@@ -256,6 +197,7 @@ export class CanvasInstance {
             lastGood: this.lastGood,
             error: this.error,
             errorDiagnostics: this.errorDiagnostics,
+            errorDiagnosticTotal: this.errorDiagnosticTotal,
             errorDetailsPath: this.errorDetailsPath,
             snapshot: this.#panelSnapshot(),
             view: this.view,
@@ -326,8 +268,8 @@ export class CanvasInstance {
         };
     }
 
-    #fail(code, message, hint, diagnostics = []) {
-        return this.#envelope({ ok: false, code, message, ...(hint ? { hint } : {}), ...boundDiagnostics(diagnostics) });
+    #fail(code, message, hint, diagnostics = [], total = diagnostics.length) {
+        return this.#envelope({ ok: false, code, message, ...(hint ? { hint } : {}), ...boundDiagnostics(diagnostics, undefined, total) });
     }
 
     /** Writes a report and returns { detailsPath }, or { detailsError } if it could not be written. */
@@ -346,7 +288,9 @@ export class CanvasInstance {
             release: snapshot.provenance.release,
             profile: snapshot.provenance.profile,
             manifestSha256: snapshot.manifestSha256,
-            diagnosticCount: snapshot.diagnostics.length,
+            // diagnostics holds at most MAX_RETAINED_DIAGNOSTICS; diagnosticCount is the full total.
+            diagnosticCount: snapshot.diagnosticTotal,
+            diagnosticsRetained: snapshot.diagnostics.length,
             diagnosticsRetainedTruncated: snapshot.diagnosticsRetainedTruncated,
             diagnostics: snapshot.diagnostics,
         });
@@ -434,6 +378,7 @@ export class CanvasInstance {
             this.status = "ready";
             this.error = null;
             this.errorDiagnostics = [];
+            this.errorDiagnosticTotal = 0;
             this.errorDetailsPath = null;
             // A selection survives a refresh only if the element still exists.
             if (this.selection && !elementDetail(snapshot, this.selection.id, new Set())) this.selection = null;
@@ -445,7 +390,7 @@ export class CanvasInstance {
                 hidden: diagram.hidden,
                 svgSha256: diagram.svgSha256,
             });
-            return this.#fitWithReport(response, () => this.#diagnosticsReport(snapshot), snapshot.diagnostics.length);
+            return this.#fitWithReport(response, () => this.#diagnosticsReport(snapshot), snapshot.diagnosticTotal);
         } catch (err) {
             if (seq !== this.#requestSeq) return this.#fail("SUPERSEDED", "A newer submission replaced this one; it changed nothing.");
             if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
@@ -455,17 +400,23 @@ export class CanvasInstance {
             const message = coded ? String(err.message).slice(0, 400) : "The submission could not be processed.";
             this.status = "failed";
             this.error = { code, message, ...(err?.hint ? { hint: err.hint } : {}) };
-            this.errorDiagnostics = sortDiagnostics(err?.diagnostics ?? []).slice(0, MAX_RETAINED_DIAGNOSTICS);
+            const all = sortDiagnostics(err?.diagnostics ?? []);
+            this.errorDiagnostics = all.slice(0, MAX_RETAINED_DIAGNOSTICS);
+            this.errorDiagnosticTotal = all.length;
             this.errorDetailsPath = null;
             const report = () => {
                 const r = this.#report(`failure-${seq}.json`, {
                     kind: "helm-architecture failed submission", code, message,
-                    diagnosticCount: this.errorDiagnostics.length, diagnostics: this.errorDiagnostics,
+                    diagnosticCount: all.length,
+                    diagnosticsRetained: this.errorDiagnostics.length,
+                    diagnosticsRetainedTruncated: all.length > this.errorDiagnostics.length,
+                    diagnostics: this.errorDiagnostics,
                 });
                 this.errorDetailsPath = r.detailsPath ?? null;
                 return r;
             };
-            const response = this.#fitWithReport(this.#fail(code, message, err?.hint, this.errorDiagnostics), report, this.errorDiagnostics.length);
+            const response = this.#fitWithReport(
+                this.#fail(code, message, err?.hint, this.errorDiagnostics, all.length), report, all.length);
             this.#changed();
             return response;
         }
@@ -539,8 +490,9 @@ export class CanvasInstance {
             }
             offset = c.offset;
         }
-        const diagnostics = boundDiagnostics(snapshot.diagnostics);
-        const details = snapshot.diagnostics.length > MAX_INLINE_DIAGNOSTICS ? this.#diagnosticsReport(snapshot) : {};
+        const total = snapshot.diagnosticTotal;
+        const diagnostics = boundDiagnostics(snapshot.diagnostics, undefined, total);
+        const details = total > MAX_INLINE_DIAGNOSTICS ? this.#diagnosticsReport(snapshot) : {};
         const build = (count, withDiagnostics) => {
             const page = entries.slice(offset, offset + count);
             const next = offset + page.length;
@@ -551,7 +503,7 @@ export class CanvasInstance {
                 page: { offset, count: page.length, total: entries.length },
                 entries: page,
                 nextCursor: next < entries.length ? this.cursors.encode({ renderId: snapshot.renderId, revision: this.revision, offset: next }) : null,
-                ...(withDiagnostics ? diagnostics : { diagnostics: [], diagnosticCount: snapshot.diagnostics.length, diagnosticsTruncated: snapshot.diagnostics.length > 0 }),
+                ...(withDiagnostics ? diagnostics : { ...diagnostics, diagnostics: [], diagnosticsTruncated: total > 0 }),
                 ...details,
             });
         };
@@ -580,7 +532,7 @@ export class CanvasInstance {
         const fits = (r) => Buffer.byteLength(JSON.stringify(r)) <= MAX_DETAIL_RESPONSE_BYTES - 256; // room for detailsPath
         let response = null;
         let cut = diagnostics.diagnosticsTruncated;
-        for (const cap of [MAX_EVIDENCE, 10, 3, 0]) {
+        for (const cap of [MAX_DETAIL_ENTRIES, 10, 3, 0]) {
             const { detail, truncated } = boundDetail(full, cap);
             const candidate = this.#envelope({ ok: true, selected: id, detail, ...diagnostics });
             if (fits(candidate)) {
@@ -610,7 +562,7 @@ export class CanvasInstance {
 
     /** Panel-only: clears the selection shown in the panel. */
     clearSelection(input) {
-        objectInput(input, []);
+        validateClearSelectionInput(input);
         if (this.selection) {
             this.selection = null;
             this.#changed();
@@ -747,6 +699,8 @@ export class CanvasInstance {
         this.#requireCurrent(expectedRevision, "publish");
         const snapshot = this.activeSnapshot;
         const { svg, revision } = this;
+        // Failed submissions keep the revision, so the revision alone cannot tell that one started.
+        const generation = this.#requestSeq;
         const p = snapshot.provenance;
         const segments = parseTarget(target ?? defaultTarget(p));
         const bytes = Buffer.from(svg, "utf8");
@@ -760,14 +714,24 @@ export class CanvasInstance {
                 if (this.revision !== revision || this.svg !== svg) {
                     throw new CodedError("STALE_REVISION", `The canvas moved past revision ${revision} while publishing; nothing was written.`);
                 }
+                if (this.#requestSeq !== generation || this.status !== "ready") {
+                    const what = this.status === "rendering" ? "is in progress" : this.status === "failed" ? "failed" : "started";
+                    throw new CodedError("NOT_READY", `A newer submission ${what} while revision ${revision} was being published; nothing was written.`, {
+                        hint: "Wait for a successful submission, then publish the revision it returns.",
+                    });
+                }
             },
         }));
 
         const imagePath = segments.join("/");
         const markdown = markdownEmbed(segments, p);
         // The image is written; the document is attempted only now, so a failed image never edits the docs.
+        // Closing the canvas cancels this step, even while it waits for another writer (see dispose).
         const docs = updateDocs
-            ? { docsPath: "docs/architecture.md", ...(await updateDocsSection(this.workspaceRoot, p, markdown)) }
+            ? {
+                docsPath: "docs/architecture.md",
+                ...(await updateDocsSection(this.workspaceRoot, p, markdown, { isCancelled: () => this.#disposed })),
+            }
             : { docsStatus: "not_requested" };
         this.lastPublish = {
             revision, renderId: snapshot.renderId, imagePath, svgSha256, svgBytes: bytes.length, markdown, ...docs,
@@ -777,6 +741,14 @@ export class CanvasInstance {
         return this.#envelope({ ok: true, imagePath, svgSha256, svgBytes: bytes.length, markdown, ...docs });
     }
 
+    /**
+     * Closes the instance. Pending publications are cancelled, not drained: every
+     * write checks `#disposed` right before it commits, and that flag is set here
+     * before anything is awaited. So once this is called, no file in the workspace
+     * is replaced by this instance any more, even by a publication still waiting
+     * for another writer. Such a publication then returns docsStatus "cancelled"
+     * (or CANCELLED, if its image was not written yet).
+     */
     async dispose() {
         if (this.#disposed) return;
         this.#disposed = true;

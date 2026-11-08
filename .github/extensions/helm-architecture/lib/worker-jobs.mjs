@@ -23,6 +23,10 @@ export class CodedError extends Error {
 /**
  * One worker per owner. Jobs share the worker; a timeout or dispose terminates
  * it, fails the jobs in flight and lets the next job start a fresh worker.
+ *
+ * Every job remembers the worker it was posted to. A worker's message, error
+ * and exit events settle only that worker's jobs, so a retired worker that
+ * finishes terminating late can never fail jobs running on its replacement.
  */
 export class WorkerJobs {
     #worker = null;
@@ -60,10 +64,11 @@ export class WorkerJobs {
         const { timeoutMs, timeoutCode, timeoutMessage } = this.#options;
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
-                this.#failAll(new CodedError(timeoutCode, timeoutMessage(timeoutMs)));
-                this.#stopWorker();
+                // The worker is stuck: everything on it fails, and the next job gets a fresh one.
+                this.#failAll(new CodedError(timeoutCode, timeoutMessage(timeoutMs)), worker);
+                this.#stopWorker(worker);
             }, timeoutMs);
-            this.#pending.set(id, { resolve, reject, timer });
+            this.#pending.set(id, { resolve, reject, timer, worker });
             worker.postMessage({ id, payload }, transferList);
         });
     }
@@ -71,7 +76,7 @@ export class WorkerJobs {
     async dispose() {
         this.#disposed = true;
         this.#failAll(new CodedError("CANCELLED", "The canvas instance was closed."));
-        await this.#stopWorker();
+        await this.#stopWorker(this.#worker);
     }
 
     #ensureWorker() {
@@ -80,7 +85,7 @@ export class WorkerJobs {
         const worker = new Worker(workerUrl, resourceLimits ? { resourceLimits } : undefined);
         worker.on("message", ({ id, ok, result, error }) => {
             const job = this.#pending.get(id);
-            if (!job) return;
+            if (!job || job.worker !== worker) return;
             this.#pending.delete(id);
             clearTimeout(job.timer);
             if (ok) job.resolve(result);
@@ -99,28 +104,31 @@ export class WorkerJobs {
             } else {
                 failure = new CodedError(crashCode, `The ${label} worker stopped unexpectedly.`);
             }
-            this.#failAll(failure);
+            this.#failAll(failure, worker);
             if (this.#worker === worker) this.#worker = null;
         });
         worker.on("exit", () => {
             if (this.#worker === worker) this.#worker = null;
-            this.#failAll(new CodedError(crashCode, `The ${label} worker exited.`));
+            this.#failAll(new CodedError(crashCode, `The ${label} worker exited.`), worker);
         });
         this.#worker = worker;
         return worker;
     }
 
-    #failAll(error) {
-        for (const job of this.#pending.values()) {
+    /** Rejects the jobs posted to `worker`, or every job when no worker is given. */
+    #failAll(error, worker) {
+        for (const [id, job] of this.#pending) {
+            if (worker && job.worker !== worker) continue;
+            this.#pending.delete(id);
             clearTimeout(job.timer);
             job.reject(error);
         }
-        this.#pending.clear();
     }
 
-    async #stopWorker() {
-        const worker = this.#worker;
-        this.#worker = null;
-        if (worker) await worker.terminate();
+    /** Terminates `worker`; the next job starts a fresh one if it was the current worker. */
+    async #stopWorker(worker) {
+        if (!worker) return;
+        if (this.#worker === worker) this.#worker = null;
+        await worker.terminate();
     }
 }

@@ -10,10 +10,11 @@
 <main>
   <header>
     <h1>Helm Architecture</h1>
-    <p class="stage">Version 1.0.0</p>
+    <p class="stage" id="version"></p>
   </header>
 
   <p id="status" class="status" role="status" aria-live="polite">Loading…</p>
+  <p id="reconnect-tools" class="tools" hidden><button id="reconnect" type="button">Reconnect</button></p>
   <p id="error" class="error" hidden></p>
 
   <dl class="facts">
@@ -139,10 +140,10 @@
   </section>
 
   <details>
-    <summary>Environment (for the acceptance log)</summary>
+    <summary>Environment and diagnostics</summary>
     <dl class="facts" id="environment"></dl>
-    <p class="muted">Bundled fixture image (stage 0 host check):</p>
-    <img class="card" src="fixture.svg" alt="Bundled fixture: Ingress, Service and Deployment boxes connected left to right" />
+    <p class="muted">Bundled sample diagram:</p>
+    <img class="card" src="fixture.svg" alt="Bundled sample diagram: Ingress, Service and Deployment boxes connected left to right" />
   </details>
 </main>
 <script src="panel.js"></script>

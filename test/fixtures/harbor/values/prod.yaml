@@ -1,0 +1,53 @@
+# Prod: Ingress entry point, scaled stateless tier, external Postgres/Redis
+# (removes the database and redis StatefulSets), metrics + exporter,
+# ServiceMonitor (CRD kind, not rendered -> unknown/custom kind),
+# PodDisruptionBudgets, and the pre-upgrade migration hook Job.
+enableMigrateHelmHook: true
+persistence:
+  enabled: true
+  persistentVolumeClaim:
+    registry:
+      size: 200Gi
+    jobservice:
+      jobLog:
+        size: 5Gi
+    trivy:
+      size: 10Gi
+core:
+  replicas: 3
+  podDisruptionBudget: {enabled: true, minAvailable: 1}
+portal:
+  replicas: 3
+  podDisruptionBudget: {enabled: true, minAvailable: 1}
+registry:
+  replicas: 3
+  podDisruptionBudget: {enabled: true, minAvailable: 1}
+jobservice:
+  replicas: 2
+  podDisruptionBudget: {enabled: true, minAvailable: 1}
+trivy:
+  enabled: true
+  replicas: 2
+database:
+  type: external
+  external:
+    host: postgres.data.svc.cluster.local
+    port: "5432"
+    username: harbor
+    password: "SENTINEL-external-db-password"
+    coreDatabase: registry
+    sslmode: require
+redis:
+  type: external
+  external:
+    addr: redis.data.svc.cluster.local:6379
+    password: "SENTINEL-external-redis-password"
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    # Not "release": the chart already sets labels.release, and the template
+    # appends additionalLabels verbatim, so "release" would render as a
+    # duplicate YAML key (see variants/duplicate-yaml-key).
+    additionalLabels:
+      prometheus: kube-prometheus

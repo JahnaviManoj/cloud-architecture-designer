@@ -10,6 +10,8 @@ source/                     a small "repository" that the agent renders from
   variants/                 extra values files that break one thing each
 rendered/<case>/            Helm output (manifests.yaml) and its contract.json
 variants/<case>/            hand-written manifests and contracts for edge cases and rejections
+harbor/                     real-world input: the upstream Harbor chart in 5 profiles plus 17 variants
+                            (see harbor/README.md; checked by test/harbor.test.mjs)
 ```
 
 `rendered/` and `variants/` are hashed byte for byte, so `.gitattributes` turns off line-ending conversion for them.

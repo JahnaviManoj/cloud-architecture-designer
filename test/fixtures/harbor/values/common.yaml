@@ -1,0 +1,37 @@
+# Shared base for every Harbor fixture profile except "chart-defaults".
+# Pins every value the chart would otherwise randomise (randAlphaNum / genCA),
+# so re-rendering at the same upstream commit gives byte-identical manifests.
+# Every credential below is a dummy sentinel: it must never appear in the
+# extension's graph, SVG, logs or action responses.
+externalURL: https://harbor.example.test
+expose:
+  tls:
+    enabled: true
+    certSource: secret          # avoid genCA; the Secret is NOT rendered (external)
+    secret:
+      secretName: harbor-ingress-tls
+  ingress:
+    hosts:
+      core: harbor.example.test
+    className: nginx
+# Without this, certSource=secret makes core's "ca-download" volume render as
+# `secret: null` (upstream quirk). Points at the same external, unrendered Secret.
+caSecretName: harbor-ingress-tls
+harborAdminPassword: "SENTINEL-admin-password-DO-NOT-LEAK"
+secretKey: "SENTINELsecretK1"   # must be exactly 16 chars
+core:
+  secret: "SENTINEL-core-01"
+  xsrfKey: "SENTINEL-xsrf-key-0123456789abcd"   # 32 chars
+  tokenKey: "SENTINEL-token-key-not-a-real-pem"
+  tokenCert: "SENTINEL-token-cert-not-a-real-pem"
+jobservice:
+  secret: "SENTINEL-jobs-01"
+registry:
+  secret: "SENTINEL-regi-01"
+  credentials:
+    password: "SENTINEL-registry-credential"
+    # Without this the chart bcrypts the password with a random salt each render.
+    htpasswdString: "harbor_registry_user:SENTINEL-htpasswd-not-a-real-hash"
+database:
+  internal:
+    password: "SENTINEL-db-password"

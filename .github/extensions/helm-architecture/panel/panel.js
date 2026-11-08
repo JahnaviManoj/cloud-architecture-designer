@@ -5,10 +5,21 @@
 // which calls the same handlers as Copilot's inspect_graph and set_view.
 
 const POLL_MS = 700;
+/** Waits between attempts after a failed refresh; when they run out, the panel offers a Reconnect button. */
+const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
+/** Deadline for one state request, including reading its body; a request still pending then counts as failed. */
+const REQUEST_TIMEOUT_MS = 5000;
 const $ = (id) => document.getElementById(id);
 let lastEvents = -1;
 let current = null;
+/** Consecutive failed refreshes. */
+let failures = 0;
+/** True once every retry failed; only the Reconnect button starts polling again. */
 let stopped = false;
+/** Identifies the running poll loop, so a Reconnect can never leave two loops running. */
+let pollLoop = 0;
+/** Aborts the state request in flight, if any. */
+let abortRequest = null;
 
 const STATUS_TEXT = {
     idle: "Waiting for a render.",
@@ -114,21 +125,35 @@ function renderSnapshot(s) {
         fact("Render ID", snap.renderId),
         fact("Contract", snap.contractPath),
     );
-    if ($("refresh-prompt").value !== s.refreshPrompt) $("refresh-prompt").value = s.refreshPrompt ?? "";
+    const prompt = s.refreshPrompt ?? "";
+    if ($("refresh-prompt").value !== prompt) {
+        $("refresh-prompt").value = prompt;
+        // Feedback belongs to the prompt it was about; a new prompt has not been copied yet.
+        $("copy-message").textContent = "";
+    }
     $("resources-summary").textContent = `Resources (${snap.resources.length})`;
     $("resources").replaceChildren(...snap.resources.map((r) => listItem(
         `${r.id}${r.hook ? `  [hook: ${r.hook.join(", ")}]` : ""}${r.template ? `  ← ${r.template}` : ""}`,
     )));
-    $("diagnostics-summary").textContent = `Diagnostics (${snap.diagnostics.length})`;
-    $("diagnostics").replaceChildren(...snap.diagnostics.map((d) => listItem(describeDiagnostic(d), `sev-${d.severity}`)));
+    const total = snap.diagnosticTotal ?? snap.diagnostics.length;
+    $("diagnostics-summary").textContent = `Diagnostics (${total})`;
+    $("diagnostics").replaceChildren(
+        ...snap.diagnostics.map((d) => listItem(describeDiagnostic(d), `sev-${d.severity}`)),
+        ...(total > snap.diagnostics.length
+            ? [listItem(`… and ${total - snap.diagnostics.length} more that were not kept (only the first ${snap.diagnostics.length} are).`, "muted")]
+            : []),
+    );
 }
 
 $("copy-prompt").addEventListener("click", async () => {
     const box = $("refresh-prompt");
+    const text = box.value;
     try {
-        await navigator.clipboard.writeText(box.value);
-        $("copy-message").textContent = "Copied.";
+        await navigator.clipboard.writeText(text);
+        // A refresh while the clipboard call ran replaced the prompt; this one was not copied.
+        if (box.value === text) $("copy-message").textContent = "Copied.";
     } catch {
+        if (box.value !== text) return;
         // Clipboard access can be blocked inside the host; leave the text selected instead.
         box.focus();
         box.select();
@@ -197,9 +222,15 @@ function renderView(s) {
         $("view-kinds").replaceChildren(...kinds.map((kind) => {
             const box = el("input", { attrs: { type: "checkbox", value: kind } });
             box.addEventListener("change", () => changeView({ hiddenKinds: checkedKinds() }));
-            const count = s.snapshot.counts.byKind[kind] ?? 0;
-            return el("label", { className: "kind" }, [box, ` ${kind} (${count})`]);
+            return el("label", { className: "kind" }, [box, document.createTextNode("")]);
         }));
+    }
+    // Counts can change while the kinds stay the same; update the text only, so focus stays put.
+    for (const label of $("view-kinds").querySelectorAll("label")) {
+        const kind = label.firstChild.value;
+        const counts = s.snapshot.counts.byKind;
+        const text = ` ${kind} (${Object.hasOwn(counts, kind) ? counts[kind] : 0})`; // own keys only: kinds can be named "constructor"
+        if (label.lastChild.textContent !== text) label.lastChild.textContent = text;
     }
     for (const box of $("view-kinds").querySelectorAll("input")) box.checked = s.view.hiddenKinds.includes(box.value);
     const message = $("view-message");
@@ -552,13 +583,17 @@ function render(s) {
     $("error-diagnostics-section").hidden = !(s.status === "failed" && errorDiagnostics.length);
     $("error-diagnostics").replaceChildren(
         ...errorDiagnostics.map((d) => listItem(describeDiagnostic(d), `sev-${d.severity}`)),
-        ...(s.errorDetailsPath ? [listItem(`Complete list: ${s.errorDetailsPath}`, "muted")] : []),
+        ...((s.errorDiagnosticTotal ?? 0) > errorDiagnostics.length
+            ? [listItem(`… and ${s.errorDiagnosticTotal - errorDiagnostics.length} more that were not kept.`, "muted")]
+            : []),
+        ...(s.errorDetailsPath ? [listItem(`Full list: ${s.errorDetailsPath}`, "muted")] : []),
     );
 
     const error = $("error");
     error.hidden = !s.error;
     error.textContent = s.error ? `${s.error.code}: ${s.error.message}${s.error.hint ? " " + s.error.hint : ""}` : "";
 
+    $("version").textContent = s.version ? `Version ${s.version}` : "";
     $("revision").textContent = String(s.revision);
     $("port").textContent = String(s.server.port);
     $("renderer").textContent = s.renderer.ok
@@ -581,26 +616,74 @@ function render(s) {
     );
 }
 
-async function refresh() {
+/** Fetches the state as JSON, failing after REQUEST_TIMEOUT_MS or when aborted. */
+async function fetchState() {
+    const controller = new AbortController();
+    let expire;
+    // Rejects on abort, whatever the request is waiting for: the answer or the rest of its body.
+    const aborted = new Promise((_, reject) => {
+        expire = () => {
+            controller.abort();
+            reject(new Error("timeout"));
+        };
+    });
+    aborted.catch(() => {}); // only observed through the races below
+    abortRequest = expire;
+    const timer = setTimeout(expire, REQUEST_TIMEOUT_MS);
+    try {
+        const res = await Promise.race([fetch("state.json", { cache: "no-store", signal: controller.signal }), aborted]);
+        if (!res.ok) throw new Error(String(res.status));
+        return await Promise.race([res.json(), aborted]);
+    } finally {
+        clearTimeout(timer);
+        if (abortRequest === expire) abortRequest = null;
+    }
+}
+
+async function refresh(loop) {
     if (stopped) return;
     try {
-        const res = await fetch("state.json", { cache: "no-store" });
-        if (!res.ok) throw new Error(String(res.status));
-        const state = await res.json();
+        const state = await fetchState();
+        if (loop !== pollLoop) return; // a Reconnect replaced this loop; its own request is newer
         if (state.events !== lastEvents) {
             lastEvents = state.events;
             render(state);
         }
+        failures = 0;
     } catch {
-        stopped = true;
-        setStatus("disconnected", "Disconnected: this panel's server has stopped. Close and reopen the canvas.");
+        if (loop !== pollLoop) return; // aborted by a Reconnect, not a failure of the new loop
+        // One failed or stalled request is not proof that the server stopped: retry, waiting longer each time.
+        failures++;
+        lastEvents = -1; // redraw everything once the server answers again
         $("view-controls").disabled = true;
+        if (failures > RETRY_DELAYS_MS.length) {
+            stopped = true;
+            $("reconnect-tools").hidden = false;
+            setStatus("disconnected", "Disconnected: this panel's server is not answering. "
+                + "Press Reconnect to try again, or close and reopen the canvas.");
+        } else {
+            setStatus("disconnected", `Disconnected: retrying (attempt ${failures} of ${RETRY_DELAYS_MS.length})…`);
+        }
     }
 }
 
-async function poll() {
-    await refresh();
-    if (!stopped) setTimeout(poll, POLL_MS);
+async function poll(loop) {
+    if (loop !== pollLoop) return; // a newer loop took over
+    await refresh(loop);
+    if (!stopped && loop === pollLoop) setTimeout(() => poll(loop), failures ? RETRY_DELAYS_MS[failures - 1] : POLL_MS);
 }
 
-poll();
+function startPolling() {
+    abortRequest?.(); // a late answer from the old loop must not overwrite newer state
+    stopped = false;
+    failures = 0;
+    $("reconnect-tools").hidden = true;
+    poll(++pollLoop);
+}
+
+$("reconnect").addEventListener("click", () => {
+    setStatus("disconnected", "Reconnecting…");
+    startPolling();
+});
+
+startPolling();

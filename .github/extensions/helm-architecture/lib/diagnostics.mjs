@@ -66,11 +66,20 @@ export function sortDiagnostics(list) {
         || compareText(a.code, b.code));
 }
 
-/** The inline slice used in action responses. */
-export function boundDiagnostics(list, max = MAX_INLINE_DIAGNOSTICS) {
+/**
+ * The inline slice used in action responses.
+ * @param {object[]} list  the retained diagnostics
+ * @param {number} [max]   how many to return inline
+ * @param {number} [total] how many there were before retention cut `list`
+ *   (MAX_RETAINED_DIAGNOSTICS); diagnosticCount always reports it, and
+ *   diagnosticsRetainedTruncated says that even a report file cannot list them all.
+ */
+export function boundDiagnostics(list, max = MAX_INLINE_DIAGNOSTICS, total = list.length) {
+    const inline = list.slice(0, max);
     return {
-        diagnostics: list.slice(0, max),
-        diagnosticCount: list.length,
-        diagnosticsTruncated: list.length > max,
+        diagnostics: inline,
+        diagnosticCount: total,
+        diagnosticsTruncated: total > inline.length,
+        ...(total > list.length ? { diagnosticsRetainedTruncated: true, diagnosticsRetained: list.length } : {}),
     };
 }
