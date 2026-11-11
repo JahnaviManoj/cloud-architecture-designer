@@ -1,9 +1,9 @@
 // Submission contract, schema version 1.
 //
 // The contract is a UTF-8 JSON file written by the agent after Helm succeeds.
-// It names the manifest (relative to the contract's directory), the SHA-256 of
-// the manifest's exact bytes, and producer-supplied provenance. Provenance is
-// stored and displayed only: its paths are never opened or executed.
+// It names the manifest (relative to the contract's directory) and
+// producer-supplied provenance. Provenance is stored and displayed only: its
+// paths are never opened or executed.
 
 import { CodedError } from "./worker-jobs.mjs";
 import { diagnostic, isPrintable } from "./diagnostics.mjs";
@@ -13,10 +13,9 @@ export const CONTRACT_SCHEMA_VERSION = 1;
 
 export const IDENTIFIER = /^[a-z][a-z0-9-]{0,39}$/;
 export const NAMESPACE = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
-const SHA256_HEX = /^[0-9a-f]{64}$/;
 const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?([Zz]|([+-])(\d{2}):(\d{2}))$/;
 
-const TOP_LEVEL = ["schemaVersion", "manifestPath", "manifestSha256", "provenance"];
+const TOP_LEVEL = ["schemaVersion", "manifestPath", "provenance"];
 const PROVENANCE_REQUIRED = ["producer", "release", "profile", "namespace", "generatedAt", "mode"];
 const PROVENANCE_OPTIONAL = ["producerVersion", "chart", "values", "sourceRevision"];
 const MAX_VALUES_FILES = 64;
@@ -65,9 +64,6 @@ export function validateContract(value) {
     if ("manifestPath" in value && !boundedString(value.manifestPath, 1024)) {
         problem("/manifestPath", "manifestPath must be a non-empty relative path of printable characters.");
     }
-    if ("manifestSha256" in value && (typeof value.manifestSha256 !== "string" || !SHA256_HEX.test(value.manifestSha256))) {
-        problem("/manifestSha256", "manifestSha256 must be 64 lowercase hexadecimal characters.");
-    }
 
     const p = value.provenance;
     const provenance = {};
@@ -108,7 +104,6 @@ export function validateContract(value) {
         contract: {
             schemaVersion: value.schemaVersion,
             manifestPath: value.manifestPath,
-            manifestSha256: value.manifestSha256,
             provenance: {
                 producer: provenance.producer,
                 producerVersion: provenance.producerVersion ?? null,

@@ -1,4 +1,4 @@
-# Fixture manifests are hashed byte for byte; never convert their line endings.
+# Fixture manifests are compared byte for byte (fixtures:check); never convert their line endings.
 test/fixtures/rendered/** -text
 test/fixtures/variants/** -text
 test/reference/** -text

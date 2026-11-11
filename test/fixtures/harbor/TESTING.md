@@ -50,13 +50,13 @@ Prompt template:
 
 > Submit `test/fixtures/harbor/<profile>/contract.json` to the Helm Architecture canvas.
 
-| Profile | Nodes / edges | `manifestSha256` | Diagnostics |
-| --- | --- | --- | --- |
-| `staging` | 25 / 24 | `49454b4d…c6f06e20` | 1 warning `MISSING_TARGET`: `Secret/harbor-ingress-tls` |
-| `prod` | 35 / 30 | `a240e4bf…4aec92f17` | 1 warning `MISSING_TARGET` (same Secret), 1 info `UNKNOWN_SCOPE` (`ServiceMonitor`) |
-| `nodeport` | 32 / 28 | `dc1b1699…1ff489a9` | None |
-| `gateway` | 30 / 26 | `baf9c1a1…b840ae79` | 1 info `UNKNOWN_SCOPE` (`HTTPRoute`) |
-| `chart-defaults` | 31 / 29 | `db1c151b…bde7d4e2` | None. A fresh render of this profile gets a different digest (random keys). |
+| Profile | Nodes / edges | Diagnostics |
+| --- | --- | --- |
+| `staging` | 25 / 24 | 1 warning `MISSING_TARGET`: `Secret/harbor-ingress-tls` |
+| `prod` | 35 / 30 | 1 warning `MISSING_TARGET` (same Secret), 1 info `UNKNOWN_SCOPE` (`ServiceMonitor`) |
+| `nodeport` | 32 / 28 | None |
+| `gateway` | 30 / 26 | 1 info `UNKNOWN_SCOPE` (`HTTPRoute`) |
+| `chart-defaults` | 31 / 29 | None. A fresh render of this profile gives different bytes (random keys). |
 
 Every response has `ok: true`, `state: "ready"` and the profile name.
 
@@ -65,7 +65,7 @@ Check on every submission:
 - [ ] The response is under 4 KiB (prod's is about 1.2 KiB).
 - [ ] It contains no manifest body, SVG markup or contract body.
 - [ ] Each successful submission gets a new opaque `renderId` (`r-` + 16 hex), and the revision goes up by 1.
-- [ ] The panel shows producer `helm`, version `v4.3.1`, mode `client`, the profile, `generatedAt`, the receive time and the digest.
+- [ ] The panel shows producer `helm`, version `v4.3.1`, mode `client`, the profile, `generatedAt` and the receive time. There is no manifest digest row.
 - [ ] The panel says the snapshot is **declared, client-rendered configuration**.
 
 **Deletion test.** Submit `prod`, then rename its folder (for example to
@@ -189,12 +189,12 @@ though the profile names (`prod` vs `prod-relative-path`) and receive times diff
    separately, and name the `component` mismatch.
 3. Prompt: *"Fix the selector and resubmit."* In this folder the agent can
    correct `component: core-wrong` → `core` in that variant's manifest,
-   recompute the digest, rewrite the contract and resubmit. In a real chart
+   write a new contract and resubmit. In a real chart
    it would edit the template, then run `helm lint` and `helm template`.
 4. Prompt: *"Compare before and after."* Expected: exactly one change, an added
    edge `Service/harbor-core → Deployment/harbor-core`, and the
    `SELECTOR_UNMATCHED` diagnostic is gone. If the agent made exactly that
-   one-word change, the new digest equals prod's (`a240e4bf…4aec92f17`).
+   one-word change, comparing the result with prod gives `identical: true`.
 
 Afterwards, put the variant back: `node test/fixtures/harbor/tools/make-variants.mjs`
 (then rerun `reference-graph.py` for the three variants with an `expected.json`,
@@ -236,11 +236,10 @@ After **every** rejection, check:
 
 | Variant | What's wrong | `code` | First diagnostic |
 | --- | --- | --- | --- |
-| `digest-mismatch` | Digest is all zeros | `MANIFEST_DIGEST_MISMATCH` | — (message gives both digests) |
-| `malformed-yaml` | Unterminated string in the last document. Its digest is correct. | `YAML_PARSE_FAILED` | `YAML_MISSING_CHAR`, document 36, line 1794. The message **must not** contain `SENTINEL-malformed-yaml-payload`. |
+| `malformed-yaml` | Unterminated string in the last document. Its contract is valid. | `YAML_PARSE_FAILED` | `YAML_MISSING_CHAR`, document 36, line 1794. The message **must not** contain `SENTINEL-malformed-yaml-payload`. |
 | `duplicate-object` | `Service/harbor-portal` appears twice | `DUPLICATE_OBJECT` | `DUPLICATE_OBJECT` |
 | `duplicate-yaml-key` | ServiceMonitor has `labels.release` twice (real upstream chart behavior, see README) | `YAML_PARSE_FAILED` | `YAML_DUPLICATE_KEY`, document 34, line 1709 |
-| `duplicate-json-key` | `manifestPath` appears twice | `CONTRACT_INVALID` | `CONTRACT_DUPLICATE_KEY` at `/manifestPath`. **Trap:** a lenient parser keeps the last key (staging's manifest) and then reports a *digest mismatch*. That outcome is wrong. |
+| `duplicate-json-key` | `manifestPath` appears twice | `CONTRACT_INVALID` | `CONTRACT_DUPLICATE_KEY` at `/manifestPath`. **Trap:** a lenient parser keeps the last key and then draws staging's manifest. That outcome is wrong. |
 | `unknown-field` | Extra top-level `outputPath` | `CONTRACT_INVALID` | `CONTRACT_UNKNOWN_FIELD` at `/outputPath` |
 | `unknown-provenance-field` | Extra `provenance.command` holding a shell pipeline | `CONTRACT_INVALID` | `CONTRACT_UNKNOWN_FIELD` at `/provenance/command`. The command is **never executed**. |
 | `bad-profile-id` | `Prod_1` | `CONTRACT_INVALID` | `CONTRACT_FIELD_INVALID` at `/provenance/profile` |
@@ -257,7 +256,7 @@ These variants are accepted, with diagnostics:
 | --- | --- |
 | `missing-secret` | 34 nodes / 29 edges. **2** warnings `MISSING_TARGET`: the usual `harbor-ingress-tls`, and `Deployment/harbor-registry` at `/spec/template/spec/volumes/0/secret/secretName` naming `Secret/harbor-registry-htpasswd`. Plus the `UNKNOWN_SCOPE` info. |
 | `null-secret-volume` | 35 nodes / 30 edges. **The parser must not crash** on `secret:` with a null body. The `ca-download` volume gives no edge, and the `harbor-ingress-tls` warning disappears because no name is referenced. Only the `UNKNOWN_SCOPE` info remains. |
-| `relative-manifest-path` | Same graph and digest as prod. Exercises `manifestPath` resolved relative to the contract's directory. |
+| `relative-manifest-path` | Same graph as prod. Exercises `manifestPath` resolved relative to the contract's directory. |
 
 ### Failure followed by retry
 
@@ -289,15 +288,15 @@ sentinels in Secrets.
 
 This needs Helm and git where the agent runs. Prompt:
 
-> Clone https://github.com/goharbor/harbor-helm with `--config core.autocrlf=false` into `.cache/harbor-helm` and check out commit `ed46e35fc022100d90c9fd743e72ddc8b5b82de4`. Render release `harbor` in namespace `harbor` with `-f test/fixtures/harbor/values/common.yaml -f test/fixtures/harbor/values/prod.yaml` into a new directory under `.cache/helm-architecture/`. Write a schemaVersion 1 contract with the SHA-256 of the manifest bytes, then submit it to the canvas.
+> Clone https://github.com/goharbor/harbor-helm with `--config core.autocrlf=false` into `.cache/harbor-helm` and check out commit `ed46e35fc022100d90c9fd743e72ddc8b5b82de4`. Render release `harbor` in namespace `harbor` with `-f test/fixtures/harbor/values/common.yaml -f test/fixtures/harbor/values/prod.yaml` into a new directory under `.cache/helm-architecture/`. Write a schemaVersion 1 contract last, then submit it to the canvas.
 
 Expected:
 
 - The agent creates the directory, checks Helm's exit status and writes the contract **after** the manifest.
-- With Helm v4.3.1, the digest equals prod's `a240e4bf287b3805ba5039fa8c4408369403127230f28ebdd0f86f54aec92f17`. Another Helm version may differ slightly; the graph should still be 35 / 30.
+- The contract has three top-level fields and no digest. With Helm v4.3.1, the manifest is byte-identical to the committed `prod/manifests.yaml`. Another Helm version may differ slightly; the graph should still be 35 / 30.
 - **Windows:** if the agent redirects with `>` in Windows PowerShell 5.1, the file is UTF-16 and the extension says so (`MANIFEST_ENCODING`). It should use `cmd /c "helm template … > manifests.yaml"` or write the bytes from Node.
 - **Variant: break the render.** Use `-f` on a nonexistent values file. The agent reports the Helm failure in chat and **submits nothing**. The panel keeps describing the previous snapshot with its original time.
-- **Variant: let CRLF slip in.** Clone without `autocrlf=false` on Windows. The digest no longer matches prod, but the graph is still 35 / 30. This shows why provenance claims aren't verified content.
+- **Variant: let CRLF slip in.** Clone without `autocrlf=false` on Windows. The bytes no longer match the committed prod manifest, but the graph is still 35 / 30. This shows why provenance claims aren't verified content.
 - **Variant: the upstream duplicate-key trap.** Add `--set metrics.serviceMonitor.additionalLabels.release=kube-prometheus`. Helm succeeds, but the canvas rejects the output with `YAML_PARSE_FAILED` / `YAML_DUPLICATE_KEY` at line 1710. The agent should explain the chart writes `release` twice and suggest a different label key.
 
 ## 8. Concurrency and isolation (stages 3 and 5)

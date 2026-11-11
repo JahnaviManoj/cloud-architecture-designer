@@ -32,7 +32,7 @@ helm template checkout charts/checkout --namespace shop --dry-run=client --inclu
 | `prod-broken-selector` | prod, then `variants/broken-selector.yaml` (Service selector `app=checkout-wrong`) |
 | `prod-missing-secret` | prod, then `variants/missing-secret.yaml` (no Secret object) |
 
-After Helm succeeds, the script computes the SHA-256 of the exact output bytes and writes `contract.json` last. `npm run fixtures:render` does all of this and `npm run fixtures:check` confirms the committed bytes still match a fresh render. Both need Helm; nothing else in the repository does.
+After Helm succeeds, the script writes the manifest and then `contract.json` last. `npm run fixtures:render` does all of this and `npm run fixtures:check` confirms the committed bytes still match a fresh render. Both need Helm; nothing else in the repository does.
 
 Recorded with Helm v4.3.1+gc0d08d0 on Windows (win32-x64), 2026-11-03.
 
@@ -48,6 +48,5 @@ Recorded with Helm v4.3.1+gc0d08d0 on Windows (win32-x64), 2026-11-03.
 | `malformed` | Invalid YAML after a valid document; the sentinel sits inside the broken part |
 | `duplicate` | Two Services that normalize to the same identity |
 | `graph` | Relationship rules: one Service matching a Deployment, a StatefulSet and a standalone Pod; a partial label match and a wrong-namespace match (no edges); a default backend with a port number; a missing backend Service; a resource backend; two references to one Secret merged into one edge; a PVC mount; a CronJob ConfigMap key; a hook Job; an unknown kind; Services with no and with an empty selector |
-| `digest-mismatch` | Points at the prod manifest with an all-zero digest |
 | `path-escape` | `manifestPath` climbs out of the workspace |
 | `missing-manifest` | `manifestPath` names a file that does not exist |

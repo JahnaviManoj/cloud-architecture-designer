@@ -11,15 +11,13 @@ This repository has the Copilot canvas **Helm Architecture**, that draws Kuberne
    ```sh
    helm template <release> <chart> --namespace <ns> --dry-run=client --include-crds -f <values-1> -f <values-2> > <dir>/manifests.yaml
    ```
-   **On Windows, run the redirect through `cmd`:** `cmd /c "helm template ... > <dir>\manifests.yaml"`. Windows PowerShell's `>` re-encodes the output (as UTF-16, or UTF-8 with a byte-order mark), which the canvas rejects or which no longer matches Helm's bytes.
+   **On Windows, run the redirect through `cmd`:** `cmd /c "helm template ... > <dir>\manifests.yaml"`. Windows PowerShell's `>` writes UTF-16, which the canvas rejects.
 4. Check the exit status. If Helm failed, explain the error and **do not submit**: never submit partial output or an empty file.
-5. Compute the SHA-256 of the exact bytes of `manifests.yaml`, as 64 lowercase hex characters. On Windows, use `(Get-FileHash <file> -Algorithm SHA256).Hash.ToLower()`. Do not re-encode or rewrite the file afterwards.
-6. Write `contract.json` **last**, in the same directory (example values shown):
+5. Write `contract.json` **last**, in the same directory (example values shown):
    ```json
    {
      "schemaVersion": 1,
      "manifestPath": "manifests.yaml",
-     "manifestSha256": "<hex>",
      "provenance": {
        "producer": "helm", "producerVersion": "<output of helm version --short>",
        "chart": "charts/checkout", "release": "checkout", "profile": "prod", "namespace": "shop",
@@ -29,7 +27,7 @@ This repository has the Copilot canvas **Helm Architecture**, that draws Kuberne
    }
    ```
    `release` and `profile` must match `^[a-z][a-z0-9-]{0,39}$`. No other fields are allowed. Use `sourceRevision: null` unless you know the exact source snapshot, and remember that a commit hash does not describe uncommitted changes.
-7. Call `submit_manifests` with only `contractPath`, the workspace-relative path to `contract.json`. Keep the returned `renderId` and `revision`.
+6. Call `submit_manifests` with only `contractPath`, the workspace-relative path to `contract.json`. Keep the returned `renderId` and `revision`.
 
 ## Explain, inspect and change the view
 
@@ -50,7 +48,7 @@ This repository has the Copilot canvas **Helm Architecture**, that draws Kuberne
   - added and removed resources and relationships
   - changed Helm hooks, declared replicas and Service ports
   - changed relationship evidence
-- Timestamps, digests and the view are ignored, so identical manifests give `identical: true`.
+- Timestamps and the view are ignored, so identical manifests give `identical: true`.
 - Only those fields are compared. Do not claim that the manifests are otherwise the same.
 
 ## Fix a chart

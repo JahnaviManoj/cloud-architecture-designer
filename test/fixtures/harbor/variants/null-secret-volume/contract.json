@@ -1,7 +1,6 @@
 {
   "schemaVersion": 1,
   "manifestPath": "manifests.yaml",
-  "manifestSha256": "723385dcd01603622fbb8314760cabbf87e514ff3fdca43306d4c0161b825780",
   "provenance": {
     "producer": "helm",
     "producerVersion": "v4.3.1",

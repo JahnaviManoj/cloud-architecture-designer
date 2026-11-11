@@ -118,7 +118,6 @@ function renderSnapshot(s) {
         fact("Mode", p.mode),
         fact("Generated (producer clock)", p.generatedAt),
         fact("Received (this extension)", snap.receivedAt),
-        fact("Manifest SHA-256 (verified)", snap.manifestSha256),
         fact("Source revision", p.sourceRevision ?? "not supplied"),
         fact("Chart", p.chart ?? "not supplied"),
         fact("Values (in order)", p.values?.length ? p.values.join(", ") : "not supplied"),

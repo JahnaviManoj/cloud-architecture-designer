@@ -5,14 +5,14 @@
 // targetPort), relationship identity, and the evidence behind relationships
 // present in both (rendered object, JSON Pointer, field and value).
 //
-// Not compared: render IDs, receipt and generation times, digests, provenance
-// (shown separately), the view, and any manifest field outside the sanitized
+// Not compared: render IDs, receipt and generation times, provenance (shown
+// separately), the view, and any manifest field outside the sanitized
 // projection. Identical manifests therefore give an empty diff.
 
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 export const COMPARED_FIELDS_NOTE = "Compares resource identity, Helm hooks, declared replicas, Service ports and relationships "
-    + "with their evidence. Other manifest fields, timestamps, digests and the view are not compared, so an empty diff "
+    + "with their evidence. Other manifest fields, timestamps and the view are not compared, so an empty diff "
     + "does not mean the manifests are byte-for-byte identical.";
 
 const ports = (r) => (r.attributes.ports ?? []).map(({ name, protocol, port, targetPort }) => ({ name, protocol, port, targetPort }));

@@ -3,7 +3,7 @@
 A render-only GitHub Copilot canvas that turns agent-rendered Kubernetes manifests into an inspectable architecture diagram. The design and staged plan are in [Helm-Canvas-Specification-v2.md](Helm-Canvas-Specification-v2.md); the evidence for every stage is in [ACCEPTANCE.md](ACCEPTANCE.md).
 
 **Release 1.0.0.** Copilot renders a chart with Helm and submits the result. The extension then:
-- reads the submission contract and its manifest from the workspace and verifies the manifest digest
+- reads the submission contract and its manifest from the workspace
 - parses the YAML into a sanitized snapshot and derives relationships, each with its manifest evidence
 - draws a self-contained SVG with Kubernetes icons, a legend and a text outline
 
@@ -44,7 +44,7 @@ Details that do not fit a response are written to `.cache/helm-architecture/repo
 
 Published images are written through a temporary file and a rename. The docs update needs exactly one pair of marker lines, re-reads the page just before writing, and never adds markers. `.gitattributes` keeps `docs/diagrams/**` byte-exact, so a committed image keeps the SHA-256 it was published with.
 
-The agent's workflow (render with Helm, digest, contract, submit, inspect, compare, fix, publish) is in [.github/copilot-instructions.md](.github/copilot-instructions.md). On Windows, redirect Helm's output through `cmd /c "helm template … > manifests.yaml"`, because Windows PowerShell's `>` re-encodes it.
+The agent's workflow (render with Helm, contract, submit, inspect, compare, fix, publish) is in [.github/copilot-instructions.md](.github/copilot-instructions.md). On Windows, redirect Helm's output through `cmd /c "helm template … > manifests.yaml"`, because Windows PowerShell's `>` re-encodes it.
 
 The workspace root is the Copilot session's working directory. In a multi-root workspace, that is the folder the session started in.
 
@@ -90,19 +90,18 @@ Five profiles were rendered, each with its own `manifests.yaml`, `contract.json`
 | `gateway` | common, gateway | An `HTTPRoute` entry point (a custom kind) |
 | `chart-defaults` | none | The chart exactly as shipped |
 
-[test/fixtures/harbor/variants/](test/fixtures/harbor/variants/) adds 17 edge cases made from `prod`, such as a broken selector, a missing Secret, a digest mismatch and malformed YAML. Each one checks that the canvas draws the right warning or rejects the submission with the right error.
+[test/fixtures/harbor/variants/](test/fixtures/harbor/variants/) adds 16 edge cases made from `prod`, such as a broken selector, a missing Secret, an unknown contract field and malformed YAML. Each one checks that the canvas draws the right warning or rejects the submission with the right error.
 
 The rendered files are committed, so `npm test` runs [test/harbor.test.mjs](test/harbor.test.mjs) against them without Helm. How to re-render them, and the upstream chart quirks found along the way, are in [test/fixtures/harbor/README.md](test/fixtures/harbor/README.md). What to check by hand is in [test/fixtures/harbor/TESTING.md](test/fixtures/harbor/TESTING.md).
 
 ## Submission contract (schema version 1)
 
-The agent writes the manifest first and the contract last, into a fresh directory inside the workspace (for example `.cache/helm-architecture/checkout-prod-001/`). `manifestPath` is relative to the contract's directory, and `manifestSha256` is the SHA-256 of the manifest's exact bytes.
+The agent writes the manifest first and the contract last, into a fresh directory inside the workspace (for example `.cache/helm-architecture/checkout-prod-001/`). `manifestPath` is relative to the contract's directory. The contract has exactly three top-level fields: `schemaVersion`, `manifestPath` and `provenance`.
 
 ```json
 {
   "schemaVersion": 1,
   "manifestPath": "manifests.yaml",
-  "manifestSha256": "<64 lowercase hex characters>",
   "provenance": {
     "producer": "helm",
     "producerVersion": "v4.3.1+gc0d08d0",

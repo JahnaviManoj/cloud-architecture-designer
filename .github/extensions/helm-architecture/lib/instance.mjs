@@ -287,7 +287,6 @@ export class CanvasInstance {
             renderId: snapshot.renderId,
             release: snapshot.provenance.release,
             profile: snapshot.provenance.profile,
-            manifestSha256: snapshot.manifestSha256,
             // diagnostics holds at most MAX_RETAINED_DIAGNOSTICS; diagnosticCount is the full total.
             diagnosticCount: snapshot.diagnosticTotal,
             diagnosticsRetained: snapshot.diagnostics.length,
@@ -650,7 +649,7 @@ export class CanvasInstance {
         const target = this.snapshots.get(targetRenderId);
         const { changes, totals } = compareGraphs(base, target);
         const side = (s) => ({
-            renderId: s.renderId, receivedAt: s.receivedAt, manifestSha256: s.manifestSha256, provenance: provenanceSummary(s.provenance),
+            renderId: s.renderId, receivedAt: s.receivedAt, provenance: provenanceSummary(s.provenance),
         });
         const compared = { base: side(base), target: side(target) };
         this.comparison = { ...compared, identical: changes.length === 0, totals, changes, note: COMPARED_FIELDS_NOTE };

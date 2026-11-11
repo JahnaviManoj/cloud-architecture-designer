@@ -67,13 +67,12 @@ async function open(ws, canvas) {
 }
 const submit = (h, name) => h.call("submit_manifests", { contractPath: `r/${name}/contract.json` });
 
-const sha = (b) => createHash("sha256").update(b).digest("hex");
 function writeSubmission(ws, dir, manifest, profile = "test") {
     mkdirSync(join(ws, dir), { recursive: true });
     const b = Buffer.from(manifest);
     writeFileSync(join(ws, dir, "manifests.yaml"), b);
     writeFileSync(join(ws, dir, "contract.json"), JSON.stringify({
-        schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: sha(b),
+        schemaVersion: 1, manifestPath: "manifests.yaml",
         provenance: { producer: "helm", release: "demo", profile, namespace: "shop", generatedAt: "2026-11-01T12:00:00Z", mode: "client" },
     }));
     return `${dir}/contract.json`;
@@ -139,6 +138,9 @@ test("staging → prod: one Ingress, one relationship added and the Deployment's
     assert.equal(res.compared.target.renderId, pr.renderId);
     assert.equal(res.compared.base.provenance.profile, "staging");
     assert.deepEqual(res.compared.target.provenance.values, ["values/common.yaml", "values/prod.yaml"]);
+    for (const side of [res.compared.base, res.compared.target]) {
+        assert.deepEqual(Object.keys(side), ["renderId", "receivedAt", "provenance"], "no manifest digest on either side");
+    }
     assert.ok(bytes(res) <= MAX_DETAIL_RESPONSE_BYTES);
 
     // Read-only: the active render, revision and view are unchanged; the panel shows the comparison.
@@ -149,7 +151,7 @@ test("staging → prod: one Ingress, one relationship added and the Deployment's
     assert.equal(afterState.comparison.base.renderId, st.renderId);
 });
 
-test("identical manifests give an empty diff; IDs, times and digests are not compared", async () => {
+test("identical manifests give an empty diff; IDs and times are not compared", async () => {
     const ws = workspace();
     const h = await open(ws);
     const a = await submit(h, "prod");

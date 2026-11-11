@@ -73,7 +73,7 @@ function writeSubmission(ws, dir, manifest, provenanceOverrides = {}, extraContr
     const b = Buffer.from(manifest, "utf8");
     writeFileSync(join(abs, "manifests.yaml"), b);
     writeFileSync(join(abs, "contract.json"), JSON.stringify({
-        schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: sha256(b),
+        schemaVersion: 1, manifestPath: "manifests.yaml",
         provenance: {
             producer: "helm", producerVersion: "v4.3.1", chart: "charts/big", release: "big", profile: "test", namespace: "shop",
             values: ["values/a.yaml"], sourceRevision: null, generatedAt: "2026-11-01T12:00:00Z", mode: "client", ...provenanceOverrides,
@@ -165,9 +165,12 @@ test("submit_manifests, inspect_graph and set_view are registered with strict sc
         for (const key of Object.keys(a.inputSchema.properties)) assert.ok(!/instance/i.test(key), "no caller-supplied instance identity");
         assert.ok(a.description.length > 80 && a.description.length < 2000, `${a.name} has a usable description`);
     }
-    // The submit description carries the agent workflow: fresh directory, exit status, digest, contract last.
-    for (const phrase of ["NEW directory", "exited with status 0", "SHA-256", "contract.json LAST", "contractPath"]) {
+    // The submit description carries the agent workflow: fresh directory, exit status, contract last, no digest.
+    for (const phrase of ["NEW directory", "exited with status 0", "contract.json LAST", "contractPath", '"schemaVersion":1']) {
         assert.ok(byName.submit_manifests.description.includes(phrase), phrase);
+    }
+    for (const phrase of ["manifestSha256", "SHA-256"]) {
+        assert.ok(!byName.submit_manifests.description.includes(phrase), `no ${phrase}`);
     }
     assert.ok(byName.inspect_graph.description.includes("/spec/selector/app"));
     assert.ok(!PANEL_ACTIONS.has("submit_manifests"), "the panel cannot submit; refreshing is an agent request");
@@ -204,8 +207,7 @@ test("submit is path-only and returns bounded metadata under 4 KiB", async () =>
     assert.equal(r.revision, 1);
     assert.equal(r.profile, "prod");
     assert.deepEqual({ nodes: r.counts.nodes, edges: r.counts.edges }, { nodes: 5, edges: 3 });
-    assert.equal(r.manifestSha256, sha256(readFileSync(join(ROOT, FIX, "rendered/prod/manifests.yaml"))));
-    for (const key of ["svg", "resources", "edges", "provenance"]) assert.ok(!(key in r), `no ${key} in the response`);
+    for (const key of ["svg", "resources", "edges", "provenance", "manifestSha256"]) assert.ok(!(key in r), `no ${key} in the response`);
 
     for (const input of [{}, { contractPath: 7 }, { contractPath: "a", extra: 1 }, { contractPath: "C:\\abs\\contract.json" }]) {
         const bad = await h.call("submit_manifests", input);
@@ -557,7 +559,7 @@ test("a UTF-16 manifest (Windows PowerShell redirect) is rejected with the fix i
     mkdirSync(join(ws, "sub"));
     writeFileSync(join(ws, "sub", "manifests.yaml"), utf16);
     writeFileSync(join(ws, "sub", "contract.json"), JSON.stringify({
-        schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: sha256(utf16),
+        schemaVersion: 1, manifestPath: "manifests.yaml",
         provenance: { producer: "helm", release: "a", profile: "b", namespace: "shop", generatedAt: "2026-11-01T12:00:00Z", mode: "client" },
     }));
     const r = await submit(h, "sub/contract.json");
@@ -570,7 +572,7 @@ test("a UTF-16 manifest (Windows PowerShell redirect) is rejected with the fix i
     mkdirSync(join(ws, "bom"));
     writeFileSync(join(ws, "bom", "manifests.yaml"), bom);
     writeFileSync(join(ws, "bom", "contract.json"), JSON.stringify({
-        schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: sha256(bom),
+        schemaVersion: 1, manifestPath: "manifests.yaml",
         provenance: { producer: "helm", release: "a", profile: "b", namespace: "shop", generatedAt: "2026-11-01T12:00:00Z", mode: "client" },
     }));
     assert.equal((await submit(h, "bom/contract.json")).ok, true);

@@ -90,3 +90,23 @@ test("the extension entry imports only the host SDK and the canvas module", () =
     assert.deepEqual(imports, ["./lib/canvas.mjs", "@github/copilot-sdk/extension"]);
     assert.doesNotMatch(entry, /console\.log|process\.stdout/, "stdout belongs to the SDK's JSON-RPC connection");
 });
+
+test("C1-9: nothing shipped in the extension mentions a manifest digest", () => {
+    const files = [];
+    const walk = (dir) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            if (entry.name === "node_modules") continue;
+            const path = join(dir, entry.name);
+            if (entry.isDirectory()) walk(path);
+            else files.push(path);
+        }
+    };
+    walk(EXT);
+    assert.ok(files.some((f) => f.endsWith("contract.mjs")) && files.some((f) => f.endsWith("AGENT-INSTRUCTIONS.md")), "the search covers code and documents");
+    for (const file of files) {
+        const text = readFileSync(file, "utf8");
+        for (const pattern of [/manifestSha256/, /MANIFEST_DIGEST_MISMATCH/, /manifest digest/i]) {
+            assert.doesNotMatch(text, pattern, `${file.slice(EXT.length + 1)} mentions ${pattern}`);
+        }
+    }
+});

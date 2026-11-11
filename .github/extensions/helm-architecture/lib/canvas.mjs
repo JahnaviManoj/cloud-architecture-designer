@@ -18,8 +18,7 @@ const SUBMIT_DESCRIPTION = [
     "Before calling: (1) create a NEW directory .cache/helm-architecture/<release>-<profile>-<n>/ in the workspace;",
     "(2) run `helm template <release> <chart> --namespace <ns> --dry-run=client --include-crds -f <values> ...` with the values files in precedence order, writing stdout to manifests.yaml in that directory (on Windows redirect through cmd /c \"... > manifests.yaml\", because PowerShell's > re-encodes the output);",
     "(3) check that Helm exited with status 0. If it failed, explain the error and do not submit;",
-    "(4) compute the SHA-256 (lowercase hex) of the exact manifests.yaml bytes;",
-    "(5) write contract.json LAST: {\"schemaVersion\":1,\"manifestPath\":\"manifests.yaml\",\"manifestSha256\":\"<hex>\",\"provenance\":{\"producer\":\"helm\",\"producerVersion\":\"<helm version>\",\"chart\":\"<chart path>\",\"release\":\"<release>\",\"profile\":\"<profile>\",\"namespace\":\"<ns>\",\"values\":[\"<values files in order>\"],\"sourceRevision\":null,\"generatedAt\":\"<RFC 3339 time>\",\"mode\":\"client\"}}.",
+    "(4) write contract.json LAST: {\"schemaVersion\":1,\"manifestPath\":\"manifests.yaml\",\"provenance\":{\"producer\":\"helm\",\"producerVersion\":\"<helm version>\",\"chart\":\"<chart path>\",\"release\":\"<release>\",\"profile\":\"<profile>\",\"namespace\":\"<ns>\",\"values\":[\"<values files in order>\"],\"sourceRevision\":null,\"generatedAt\":\"<RFC 3339 time>\",\"mode\":\"client\"}}.",
     "release and profile must match ^[a-z][a-z0-9-]{0,39}$. No other fields are accepted.",
     "Returns renderId and revision (use them with inspect_graph and set_view), node and edge counts, diagnosticCount (the full total) and up to 10 diagnostics;",
     "when there are more, detailsPath names a workspace JSON file listing them. That file keeps at most 1000; diagnosticsRetainedTruncated:true means more were produced.",
@@ -51,7 +50,7 @@ const COMPARE_DESCRIPTION = [
     "Pass the renderIds returned by submit_manifests. The view and the active diagram do not change.",
     "Returns added and removed resources and relationships, changed Helm hooks, declared replicas and Service ports, and changed relationship evidence, with totals and the first 25 changes;",
     "detailsPath names a workspace JSON file with every change when there are more. Both submissions' provenance is included.",
-    "Timestamps, digests, render IDs and the view are ignored, so identical manifests give identical:true. Fields outside the comparison (such as images or env values) are never compared.",
+    "Timestamps, render IDs and the view are ignored, so identical manifests give identical:true. Fields outside the comparison (such as images or env values) are never compared.",
     "After a chart fix, report which relationship changed, whether other workloads now match, and which diagnostics remain (inspect_graph).",
 ].join(" ");
 

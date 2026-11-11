@@ -3,7 +3,6 @@
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { request } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -49,7 +48,6 @@ async function open(workspace, canvas = createCanvasOptions()) {
     return { canvas, ctx, url, call, instance: await canvas.instances.get(instanceId) };
 }
 
-const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 
 /** Writes manifests.yaml and contract.json (contract last) under <ws>/<dir>. Returns the contract path. */
 function writeSubmission(ws, dir, manifest) {
@@ -58,7 +56,7 @@ function writeSubmission(ws, dir, manifest) {
     const b = Buffer.from(manifest, "utf8");
     writeFileSync(join(abs, "manifests.yaml"), b);
     writeFileSync(join(abs, "contract.json"), JSON.stringify({
-        schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: sha256(b),
+        schemaVersion: 1, manifestPath: "manifests.yaml",
         provenance: {
             producer: "helm", producerVersion: "v4.3.1", chart: "charts/fix", release: "fix", profile: "test", namespace: "shop",
             values: [], sourceRevision: null, generatedAt: "2026-11-01T12:00:00Z", mode: "client",
@@ -406,7 +404,7 @@ const panelState = (byKind, refreshPrompt = "prompt A") => ({
     diagram: { revision: 1 },
     refreshPrompt,
     snapshot: {
-        renderId: "r-0000000000000000", activatedAtRevision: 1, receivedAt: "2026-11-06T00:00:00Z", manifestSha256: "0".repeat(64),
+        renderId: "r-0000000000000000", activatedAtRevision: 1, receivedAt: "2026-11-06T00:00:00Z",
         contractPath: "c/contract.json", counts: { byKind }, resources: [], diagnostics: [], diagnosticTotal: 0,
         provenance: { producer: "helm", mode: "client", release: "fix", profile: "test", namespace: "shop", generatedAt: "2026-11-06T00:00:00Z" },
     },

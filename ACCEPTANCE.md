@@ -456,3 +456,33 @@ Run 1–5 in PowerShell at the repository root.
 | Date | Steps passed | Notes |
 | --- | --- | --- |
 | 2026-11-04 | 1–12 | All passed, as you reported. CI was green on every job, and after the Linux screenshots were committed, `visual` compared them with no warning. The clean install was in a folder you chose, opened in VS Code 1.145.0 with Node.js 24.22.1 and `@github/copilot-sdk` 1.0.27 (see Versions). |
+
+## Specification v3
+
+Entries above are the record of release 1.0.0 and are not rewritten. This section records stages 6 to 9 of `Helm-Canvas-Specification-v3.md`.
+
+## Stage 6: Contract without a digest
+
+The contract has three top-level fields (`schemaVersion`, `manifestPath`, `provenance`); `schemaVersion` stays `1`. The extension no longer hashes the manifest, and `manifestSha256` is gone from the snapshot, every response, the diagnostics report, both sides of `compare_snapshots`, the panel's Snapshot section and the diagram subtitle. A contract that still carries `manifestSha256` is rejected like any unknown field (`CONTRACT_INVALID`, `CONTRACT_UNKNOWN_FIELD` at `/manifestSha256`). The fixture contracts lost one line each; no `manifests.yaml` changed. `variants/digest-mismatch` and Harbor's `variants/digest-mismatch` are deleted.
+
+### Automated results (2026-11-11)
+
+| Check | Result |
+| --- | --- |
+| `npm test` | 166 tests, 165 pass, 0 fail, 1 skipped (same skip as before the change) |
+| `npm run test:visual` | 40 passed |
+| `npm run package`, `npm run package:verify` | Built; 27 passed, 0 failed |
+| `npm run test:no-helm`, `npm run proof:offline` | Passed |
+| `npm run ingest -- test/fixtures/rendered/prod/contract.json` | 5 nodes, 3 edges; no `manifestSha256` in the output |
+| `npm run fixtures:check` (Helm v4.3.1+gc0d08d0) | All 10 cases match |
+| Published `docs/diagrams/checkout-prod.svg` | SHA-256 `384cd6088cf963fef19e560a42a3cecd0d723478a058658c860d54d929da1480`, equal to `test/reference/prod.svg`. Release 1.0.0's was `69f7b52d…6cfa10`. |
+
+### Differences from the plan
+
+- **The diagram is 6 pt narrower, not only relabelled.** The old subtitle (`helm v4.3.1+gc0d08d0 · manifest 33ca12bcbfd6`) was the widest title line, so it set the image width. Without it the SVG is 250 pt wide instead of 256 pt, and every shape moves about 2.7 pt left. Nodes, edges, labels, the legend and the layout rules are unchanged. So the text diff shows the subtitle line, the ID prefix (`hc-dbc91e45-` → `hc-b6f373af-`) and these coordinates.
+- **Eight section screenshots changed as well as the twelve diagram ones.** The Publish section shows the published image's SHA-256, which changes with the image (4 files). The Compare section shows `COMPARED_FIELDS_NOTE`, which no longer says "digests" (4 files). Each was checked with Playwright's diff image: only that text changed.
+- **Windows screenshots updated: 14** (6 diagram, 4 Publish, 4 Compare). The matching 14 Linux screenshots must come from the `ci` workflow run with **update-screenshots** ticked.
+
+### Visual review (mine, 2026-11-11)
+
+`prod-standalone` and `panel-420-light` / `panel-420-dark` in Chromium and WebKit: the subtitle reads `helm v4.3.1+gc0d08d0`, with 5 resources and 3 relationships, the same icons and labels, and nothing clipped.
