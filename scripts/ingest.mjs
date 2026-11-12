@@ -13,6 +13,7 @@
 //   --publish             publish_diagram for the current revision (default docs/diagrams/<release>-<profile>.svg)
 //   --target <path>       with --publish: a different .svg path below docs/diagrams/
 //   --update-docs         with --publish: also replace the marked section of docs/architecture.md
+//   --save-view           save_view: write the current view to docs/diagrams/<release>-<profile>.view.yaml without publishing
 //   --svg <file>          finally, write the current diagram to <file>
 //   --panel               keep the instance running and print its panel URL (Ctrl+C to stop)
 //   --workspace <dir>     workspace root (default: the current directory)
@@ -34,7 +35,7 @@ for (let i = 0; i < args.length; i++) {
 
 if (!contracts.length) {
     console.error("Usage: npm run ingest -- <contractPath> [<contractPath> ...] [--resources] [--graph] "
-        + "[--hide <Kind,...>] [--inspect <id|outline>] [--compare] [--publish [--target <path>] [--update-docs]] [--svg <file>] [--panel] [--workspace <dir>]");
+        + "[--hide <Kind,...>] [--inspect <id|outline>] [--compare] [--publish [--target <path>] [--update-docs]] [--save-view] [--svg <file>] [--panel] [--workspace <dir>]");
     process.exit(2);
 }
 
@@ -111,6 +112,10 @@ if (flags.has("--publish")) {
         ...(flags.has("--update-docs") ? { updateDocs: true } : {}),
     };
     show(`publish_diagram ${JSON.stringify(input)}`, await action("publish_diagram", input));
+}
+
+if (flags.has("--save-view")) {
+    show("save_view", await action("save_view", { expectedRevision: instance.revision }));
 }
 
 if (flags.has("--svg") && instance.svg && instance.diagram) {

@@ -75,7 +75,7 @@ if (extraModules.length) fail(`unexpected locked packages: ${extraModules.join("
 
 const files = collect(EXT).sort();
 for (const required of ["extension.mjs", "package.json", "package-lock.json", "INSTALL.md", "AGENT-INSTRUCTIONS.md",
-    "lib/canvas.mjs", "lib/render-worker.mjs", "lib/parse-worker.mjs", "panel/index.html", "panel/panel.js", "panel/panel.css",
+    "lib/canvas.mjs", "lib/view-file.mjs", "lib/render-worker.mjs", "lib/parse-worker.mjs", "panel/index.html", "panel/panel.js", "panel/panel.css",
     "assets/icons/registry.json"]) {
     if (!files.includes(required)) fail(`missing required file: ${required}`);
 }

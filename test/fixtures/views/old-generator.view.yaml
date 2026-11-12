@@ -1,0 +1,5 @@
+schemaVersion: 1
+view:
+  direction: LR
+generator:
+  extension: "0.9.0"

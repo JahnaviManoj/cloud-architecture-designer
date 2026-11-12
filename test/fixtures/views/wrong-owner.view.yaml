@@ -1,0 +1,6 @@
+schemaVersion: 1
+diagram:
+  release: other
+  profile: prod
+view:
+  direction: LR

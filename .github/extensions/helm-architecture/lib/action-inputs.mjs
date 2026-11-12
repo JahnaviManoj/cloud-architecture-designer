@@ -98,6 +98,15 @@ export function validatePublishInput(input) {
     return value;
 }
 
+/** save_view: { expectedRevision }. No path: the view file is always docs/diagrams/<release>-<profile>.view.yaml. */
+export function validateSaveViewInput(input) {
+    const value = objectInput(input, ["expectedRevision"]);
+    if (!Number.isSafeInteger(value.expectedRevision) || value.expectedRevision < 0) {
+        throw new CodedError("INVALID_INPUT", "expectedRevision is required: the current revision, a whole number.");
+    }
+    return value;
+}
+
 /** clear_selection (panel only): {}. */
 export function validateClearSelectionInput(input) {
     return objectInput(input, []);

@@ -78,3 +78,25 @@ When the user asks you to fix something the diagram shows (for example a Service
   - Report `docsStatus`.
   - If it is `missing_or_ambiguous` or `conflict`, give the user the returned `markdown` snippet. Do not add markers or edit the page yourself unless asked.
 - Publishing the same revision again writes identical bytes and never adds a second embed.
+
+## Saved views
+
+The view (`groupBy`, `direction`, `hiddenKinds`) is kept in `docs/diagrams/<release>-<profile>.view.yaml`, next to the published image.
+
+- **Loading is automatic.** `submit_manifests` applies the saved view when the canvas was showing another release and profile, or nothing, so the diagram first appears with it. There is no load action. Report `viewSource`:
+  - `file`: the saved view was used (`viewPath`)
+  - `session`: the view already in the canvas was kept
+  - `default`: a new canvas with no saved view
+- `unmatchedHiddenKinds` lists hidden kinds that the chart does not contain. They stay in the view, so they hide again if the kind comes back. Mention them, since one may be a typo such as `Secrets`.
+- **Only two actions write the file**, and only when the user asks:
+  - `publish_diagram` writes the image, then the view file. Report `viewFileStatus`; `write_failed` or `cancelled` means the image is new and the view file is not, so tell the user and publish again.
+  - `save_view` with the latest `revision` keeps the view without publishing.
+  - `set_view` never writes the file.
+- If a submission fails with a `VIEW_FILE_…` code, report the file and the problem and stop. Do not delete or rewrite the view file unless the user asks.
+
+To refresh a diagram:
+
+1. Render the chart into a new directory, write the contract and call `submit_manifests`. The saved view is applied automatically.
+2. Change the view only when the user asks (`set_view`).
+3. Publish only when the user asks (`publish_diagram`). This also saves the view.
+4. Tell the user which files changed (`.svg` and `.view.yaml`) so they can review and commit them together.

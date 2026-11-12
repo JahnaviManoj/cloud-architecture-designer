@@ -1,0 +1,13 @@
+# Helm Architecture saved view. Applied when this release and profile is submitted; written by publish_diagram and save_view.
+schemaVersion: 1
+diagram:
+  release: checkout
+  profile: prod
+view:
+  groupBy: namespace
+  direction: TB
+  hiddenKinds: []
+generator:
+  extension: "1.0.0"
+  viz: "3.31.0"
+  graphviz: "16.1.0"

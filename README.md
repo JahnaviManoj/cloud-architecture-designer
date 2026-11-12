@@ -29,19 +29,22 @@ In this repository the extension is already in place. Run `npm run setup` once t
 
 ## What Copilot can do
 
-Copilot drives the canvas through five actions. The panel's buttons use the same handlers.
+Copilot drives the canvas through six actions. The panel's buttons use the same handlers.
 
 | Action | What it does |
 | --- | --- |
-| `submit_manifests({contractPath})` | Ingests one agent-rendered submission. Returns a render ID, a revision, counts and up to 10 diagnostics, in under 4 KiB. |
+| `submit_manifests({contractPath})` | Ingests one agent-rendered submission. Applies the saved view of that release and profile when another one was shown (`viewSource`). Returns a render ID, a revision, counts, the view and up to 10 diagnostics, in under 4 KiB. |
 | `inspect_graph({renderId, id?, cursor?})` | Without `id`, returns the visible outline 25 entries at a time. With `id`, returns one resource or relationship with its evidence: each field's JSON Pointer and value. Responses stay under 16 KiB. |
 | `set_view({expectedRevision, changes})` | Changes `groupBy`, `direction` or `hiddenKinds`. A stale revision is rejected. |
 | `compare_snapshots({baseRenderId, targetRenderId})` | Compares two of the last 10 submissions. Reports added and removed resources and relationships, changed hooks, replicas and Service ports, and changed relationship evidence. Read-only. |
-| `publish_diagram({expectedRevision, target?, updateDocs?})` | Writes the exact SVG of that revision below `docs/diagrams/`, by default `docs/diagrams/<release>-<profile>.svg`. Returns its SHA-256 and a Markdown embed. With `updateDocs`, it replaces only the marked section of [docs/architecture.md](docs/architecture.md). |
+| `publish_diagram({expectedRevision, target?, updateDocs?})` | Writes the exact SVG of that revision below `docs/diagrams/`, by default `docs/diagrams/<release>-<profile>.svg`. Returns its SHA-256 and a Markdown embed. With `updateDocs`, it replaces only the marked section of [docs/architecture.md](docs/architecture.md). Also writes the view file (`viewFileStatus`). |
+| `save_view({expectedRevision})` | Writes the current view to `docs/diagrams/<release>-<profile>.view.yaml` without publishing. |
 
 Details that do not fit a response are written to `.cache/helm-architecture/reports/<instance>/`, and the response names the file as `detailsPath`. These files are deleted when the canvas closes.
 
 Published images are written through a temporary file and a rename. The docs update needs exactly one pair of marker lines, re-reads the page just before writing, and never adds markers. `.gitattributes` keeps `docs/diagrams/**` byte-exact, so a committed image keeps the SHA-256 it was published with.
+
+Each published image has a view file next to it, for example [docs/diagrams/checkout-prod.view.yaml](docs/diagrams/checkout-prod.view.yaml): the grouping, direction and hidden kinds that produced it. It is loaded automatically when that release and profile is next shown in a canvas, and written only by `publish_diagram` and `save_view`, never by a view change. It makes the view reproducible, not the image bytes, which also depend on the renderer, Helm and the chart; its `generator` block records the versions that wrote it. A view file from a newer extension, or one owned by another release and profile, is never overwritten.
 
 The agent's workflow (find the chart, render with Helm, contract, submit, inspect, compare, fix, publish) is in [AGENT-INSTRUCTIONS.md](.github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md), the only copy. It ships with the extension, and the action descriptions point Copilot to it, so nothing is copied into `.github/copilot-instructions.md`. On Windows, redirect Helm's output through `cmd /c "helm template … > manifests.yaml"`, because Windows PowerShell's `>` re-encodes it.
 
@@ -61,7 +64,7 @@ npm run test:visual:install # Playwright's pinned Chromium and WebKit, once
 | `npm run test:no-helm` | The same tests with an empty PATH, plus a check that `helm` cannot be started. |
 | `npm run test:visual` | Playwright in Chromium and WebKit: the real panel at 420 px in light and dark, the standalone SVG, panel interactions, and recovery and isolation. Playwright starts `scripts/harness.mjs`, a test-only stand-in for the Copilot host. Screenshots are compared with `test/visual/screenshots/<name>-<browser>-<platform>.png`, and traces of failed tests are kept in `test-results/playwright/`. `test:visual:update` accepts new screenshots after an intended change; review them before committing. |
 | `npm run package` | Builds `dist/helm-architecture-<version>.zip` with its file list (`.files.json`, a SHA-256 per file) and `.zip.sha256`. Checks the exact dependency pins against the lockfile and `node_modules` first. The same sources give the same archive. |
-| `npm run package:verify` | Checks the archive against its SHA-256, file list and the current sources. Unpacks it into an empty folder outside the repository and runs open → submit → inspect → set_view → compare → publish → close → reopen, with an empty PATH and the network blocked. Writes `test-results/stage5/package-verify.json`. |
+| `npm run package:verify` | Checks the archive against its SHA-256, file list and the current sources. Unpacks it into an empty folder outside the repository and runs open → submit → inspect → set_view → compare → publish → close → reopen → submit (the saved view comes back), with an empty PATH and the network blocked. Writes `test-results/stage5/package-verify.json`. |
 | `npm run package:workspace -- <folder>` | Unpacks the archive into a new folder set up as a fresh repository, for a clean VS Code install test. It adds the checkout chart, a docs page with markers, `.gitignore` and `.gitattributes`, and no Copilot instructions file. |
 | `npm run ingest -- <contractPath>...` | Calls the registered actions on a real canvas instance and prints each response. Options:<br>- `--resources`, `--graph`<br>- `--hide <Kind,...>`, `--inspect <id\|outline>`<br>- `--compare`, `--publish` (with `--target <path>` and `--update-docs`)<br>- `--svg <file>`, `--panel`, `--workspace <dir>` |
 | `npm run fixtures:render` / `fixtures:check` | Re-renders the Helm fixtures (needs Helm): `render` rewrites them, `check` compares byte for byte. |
@@ -153,10 +156,11 @@ Ceilings:
   panel/               panel HTML, CSS, JS and the bundled fixture image
   assets/icons/        Kubernetes icons (Apache-2.0, kubernetes/community), registry.json with origin and license per icon
 .github/workflows/ci.yml                continuous integration
-docs/                  the checkout architecture page and its published diagram
+docs/                  the checkout architecture page, its published diagram and the diagram's saved view
 test/                  node:test suites, one per stage
 test/fixtures/         the checkout chart, its rendered output and edge-case variants (see its README)
-test/fixtures/harbor/  real goharbor/harbor-helm output: five profiles and 17 variants (see its README)
+test/fixtures/harbor/  real goharbor/harbor-helm output: five profiles and 16 variants (see its README)
+test/fixtures/views/   saved view files: valid and rejected cases for view-file.test.mjs
 test/reference/        the accepted prod SVG, compared byte for byte
 test/visual/           Playwright specs, the harness client and accepted screenshots
 scripts/               development tools: ingest, fixtures, icons, Helm-free tests, offline proof,

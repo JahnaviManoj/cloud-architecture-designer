@@ -10,7 +10,8 @@ source/                     a small "repository" that the agent renders from
   variants/                 extra values files that break one thing each
 rendered/<case>/            Helm output (manifests.yaml) and its contract.json
 variants/<case>/            hand-written manifests and contracts for edge cases and rejections
-harbor/                     real-world input: the upstream Harbor chart in 5 profiles plus 17 variants
+views/<case>.view.yaml      saved view files: valid and rejected cases (test/view-file.test.mjs)
+harbor/                     real-world input: the upstream Harbor chart in 5 profiles plus 16 variants
                             (see harbor/README.md; checked by test/harbor.test.mjs)
 ```
 

@@ -506,6 +506,37 @@ The contract has three top-level fields (`schemaVersion`, `manifestPath`, `prove
 
 - "Finding the chart" sits before "Render and submit a chart" rather than at the end where the placeholder was, so the agent reads it before rendering.
 
+### Host exit test (2026-11-11)
+
+Passed, as reported by the user. In a clean workspace from `npm run package:workspace`, with an added `.github/copilot-instructions.md` holding one unrelated sentence, Copilot rendered and submitted the checkout chart with prod values from the request *Render the checkout chart with prod values and submit it to the Helm Architecture canvas*. The fallback line in `INSTALL.md` was not needed.
+
+## Stage 8: Saved view files
+
+The view (grouping, direction, hidden kinds) is kept in `docs/diagrams/<release>-<profile>.view.yaml`. New module `lib/view-file.mjs` parses, validates and serializes it (no file access). `submit_manifests` loads it when the submitted release and profile is not the one already shown, before the first layout, and returns `view`, `hiddenKindCount`, `viewSource` and, for a loaded file, `viewPath`, `generatorMatches`, `unmatchedHiddenKinds` and `unmatchedHiddenKindCount`. An invalid file fails the submission. `publish_diagram` writes the view file after the image, under one lock per release and profile, and returns `viewPath` and `viewFileStatus`. The new action `save_view` and the panel's **Save view** button write the view file alone. `set_view` never writes it. The panel has a new "Saved view" section, and `state.json` has `viewFile`. `docs/diagrams/checkout-prod.view.yaml` was written by publishing prod with the default view; the published SVG stayed byte-identical (`384cd608…`).
+
+### Automated results (2026-11-11)
+
+| Check | Result |
+| --- | --- |
+| `npm test` | 198 tests, 197 pass, 0 fail, 1 skipped (same skip as before); `test/view-file.test.mjs` adds 28 tests (C3-1 to C3-25, C3-30 to C3-32) |
+| `npm run test:visual` | 48 passed: the 40 existing tests unchanged, plus 8 in `view-file.spec.mjs` (C3-27, C3-28) |
+| Screenshots | 4 new Windows files (`panel-420-{light,dark}-view-file-section-{chromium,webkit}-win32`). No existing screenshot changed. |
+| `npm run package`, `npm run package:verify` | Built (312 files); 29 passed, 0 failed, including six actions and publish → close → reopen → submit bringing the view back (C3-29) |
+| `npm run test:no-helm`, `npm run proof:offline` | Passed |
+| Description lengths | canvas 439, `submit_manifests` 1769, `publish_diagram` 1086, `save_view` 733 characters; all under 2000 |
+
+### Differences from the plan
+
+- **One existing test changed order.** In `test/stage4.test.mjs`, "publish does not write through a link that leaves docs/diagrams/" created the link before submitting. Under v3 a `docs/diagrams` link that leaves the workspace fails the submission itself (C3-22), so the link is now made after the submission. The test still checks that publishing refuses to write through it and leaves the outside folder empty.
+- **The new section's heading has a fixed 22 px line height.** At the default 1.5 line height its 15 px heading is 22.5 px tall. That half pixel moved every section below it and changed the anti-aliasing of 8 existing section screenshots (Outline, Publish). With a whole-pixel height those screenshots match byte for byte, as the regression guard requires.
+- **`serializeViewFile` takes `{release, profile, view, generator}`**, not `(view, generator)`, because the `diagram` block is always written and needs the release and profile.
+- **The version is still 1.0.0**, so `generator.extension` in `checkout-prod.view.yaml` reads `"1.0.0"`. Stage 9 bumps the version and republishes that file.
+- Two Stage 6 leftovers fixed: `README.md` and `test/fixtures/README.md` said 17 Harbor variants; there are 16.
+
+### Visual review (mine, 2026-11-11)
+
+`panel-420-light` and `panel-420-dark` for `#view-file-section`, in Chromium and WebKit: the file path, "Loaded from this file at revision 1.", the unsaved note, the Save view button and the publishing hint, with nothing clipped and no horizontal scroll.
+
 ### Host exit test
 
 Not run yet: it needs VS Code with Copilot. Pending.

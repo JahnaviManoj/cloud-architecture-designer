@@ -1,0 +1,5 @@
+schemaVersion: 1
+kinds: &kinds
+  - Secret
+view:
+  hiddenKinds: *kinds

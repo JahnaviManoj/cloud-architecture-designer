@@ -19,7 +19,7 @@ The Helm Architecture canvas draws Kubernetes manifests as an inspectable archit
    <!-- helm-architecture:<release>-<profile>:start -->
    <!-- helm-architecture:<release>-<profile>:end -->
    ```
-   Also add `docs/diagrams/** -text` to `.gitattributes`, so published images keep their exact bytes and SHA-256.
+   Also add `docs/diagrams/** -text` to `.gitattributes`, so published images and their view files keep their exact bytes and SHA-256.
 5. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Helm Architecture** canvas.
 
 The agent workflow needs no setup. It ships in [AGENT-INSTRUCTIONS.md](AGENT-INSTRUCTIONS.md), and the canvas's action descriptions point Copilot to it. Copilot finds your chart from what you ask, or by looking for a `Chart.yaml`.
@@ -34,8 +34,20 @@ Ask Copilot, for example: *Render the checkout chart with prod values and submit
 - *Hide Secrets and lay it out left to right.* (`set_view`)
 - *Compare staging and prod.* (`compare_snapshots`)
 - *Publish the diagram and update the docs.* (`publish_diagram`)
+- *Keep this view without publishing.* (`save_view`)
 
-The panel offers the same inspection, view, compare and publish controls. The diagram shows declared, client-rendered configuration, not the state of a cluster.
+The panel offers the same inspection, view, compare, save and publish controls. The diagram shows declared, client-rendered configuration, not the state of a cluster.
+
+## Saved views
+
+Publishing writes two files that belong together: the image, `docs/diagrams/<release>-<profile>.svg`, and its view, `docs/diagrams/<release>-<profile>.view.yaml`. The view file records the grouping, the direction and the hidden kinds. Commit both.
+
+- The next time that release and profile is shown in a new canvas, the saved view is applied automatically, before the diagram is first drawn.
+- Changing the view does not write the file. Only publishing and `save_view` (the panel's **Save view** button) do.
+- A kind the view hides stays hidden when the chart adds more resources of that kind.
+- A view file from a newer version of the extension, or one that belongs to another release and profile, is never overwritten.
+
+The view file makes the view reproducible, not the image bytes. Those also depend on the extension's renderer version, the Helm version and the chart. The file's `generator` block records the versions that wrote it, and `submit_manifests` reports `generatorMatches`.
 
 ## Uninstall
 

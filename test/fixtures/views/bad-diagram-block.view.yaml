@@ -1,0 +1,6 @@
+schemaVersion: 1
+diagram:
+  release: checkout
+  profile: prod
+  chart: charts/checkout
+view: {}

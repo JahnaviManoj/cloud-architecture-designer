@@ -29,3 +29,5 @@ The lines between the two `helm-architecture:checkout-prod` markers are replaced
 ## Refreshing the diagram
 
 Ask Copilot to re-render the chart with `values/common.yaml` and `values/prod.yaml`, submit it to the Helm Architecture canvas, and publish it. The canvas writes the exact image it shows for the current revision, so publishing the same revision twice gives identical bytes.
+
+The view the image was published with (grouping, direction and hidden kinds) is saved next to it in `docs/diagrams/checkout-prod.view.yaml`. A new canvas applies it automatically when the prod diagram is submitted, so a refresh starts from the published view. Changing the view does not touch that file; publishing again, or **Save view** in the panel, updates it. Commit the image and its view file together.

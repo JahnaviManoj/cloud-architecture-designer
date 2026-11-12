@@ -352,6 +352,9 @@ test("publish does not write through a link that leaves docs/diagrams/", async (
     const ws = workspace();
     const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-s4-out-")));
     temps.push(outside);
+    // Linked after the submission: a link there also stops the saved view from loading (view-file.test.mjs, C3-22).
+    const h = await open(ws);
+    await submit(h, "prod");
     mkdirSync(join(ws, "docs"));
     try {
         symlinkSync(outside, join(ws, "docs", "diagrams"), process.platform === "win32" ? "junction" : "dir");
@@ -359,8 +362,6 @@ test("publish does not write through a link that leaves docs/diagrams/", async (
         t.skip(`cannot create links here: ${err.code}`);
         return;
     }
-    const h = await open(ws);
-    await submit(h, "prod");
     const res = await h.call("publish_diagram", { expectedRevision: 1 });
     assert.equal(res.code, "PATH_OUTSIDE_WORKSPACE");
     assert.deepEqual(readdirSync(outside), []);
