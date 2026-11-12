@@ -8,6 +8,6 @@ view:
   direction: TB
   hiddenKinds: []
 generator:
-  extension: "1.0.0"
+  extension: "1.1.0"
   viz: "3.31.0"
   graphviz: "16.1.0"

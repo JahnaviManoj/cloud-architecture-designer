@@ -2,7 +2,7 @@
 
 A render-only GitHub Copilot canvas that turns agent-rendered Kubernetes manifests into an inspectable architecture diagram. The design and staged plan are in [Helm-Canvas-Specification-v2.md](Helm-Canvas-Specification-v2.md); the evidence for every stage is in [ACCEPTANCE.md](ACCEPTANCE.md).
 
-**Release 1.0.0.** Copilot renders a chart with Helm and submits the result. The extension then:
+**Release 1.1.0.** Copilot renders a chart with Helm and submits the result. The extension then:
 - reads the submission contract and its manifest from the workspace
 - parses the YAML into a sanitized snapshot and derives relationships, each with its manifest evidence
 - draws a self-contained SVG with Kubernetes icons, a legend and a text outline
@@ -18,7 +18,7 @@ Submissions can be inspected, re-viewed, compared and published into `docs/`.
 
 ## Install the release
 
-1. Get the release archive. Build it with `npm run package`, which writes `dist/helm-architecture-1.0.0.zip` next to its file list and SHA-256, or take the `release-package` artifact from a CI run.
+1. Get the release archive. Build it with `npm run package`, which writes `dist/helm-architecture-1.1.0.zip` next to its file list and SHA-256, or take the `release-package` artifact from a CI run.
 2. Unzip it at the root of the repository that holds your charts. It contains only `.github/extensions/helm-architecture/`.
 3. Follow [.github/extensions/helm-architecture/INSTALL.md](.github/extensions/helm-architecture/INSTALL.md):
    - ignore `.cache/`

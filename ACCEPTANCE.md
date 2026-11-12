@@ -537,6 +537,48 @@ The view (grouping, direction, hidden kinds) is kept in `docs/diagrams/<release>
 
 `panel-420-light` and `panel-420-dark` for `#view-file-section`, in Chromium and WebKit: the file path, "Loaded from this file at revision 1.", the unsaved note, the Save view button and the publishing hint, with nothing clipped and no horizontal scroll.
 
+### Host exit test (2026-11-11)
+
+Passed, as reported by the user. In a clean workspace from `npm run package:workspace`, Copilot showed checkout prod, hid Secrets and ConfigMaps, laid it out left to right and published; `docs/diagrams/checkout-prod.svg` and `checkout-prod.view.yaml` were written. After the canvas was closed and a second Secret added to the chart, a new canvas asked only *Show me the checkout chart with prod values.* showed the diagram left to right with no Secrets or ConfigMaps on first display, without a `set_view` call, and the view file was unchanged.
+
+## Stage 9: Regression and release
+
+Version 1.1.0: `package.json` and both `package-lock.json` entries, the release line in `extension.mjs` and `README.md`. `docs/diagrams/checkout-prod.view.yaml` was republished (`npm run ingest -- test/fixtures/rendered/prod/contract.json --publish`): only `generator.extension` changed, from `"1.0.0"` to `"1.1.0"`, and the SVG stayed byte-identical.
+
+### Regression guard (2026-11-11)
+
+| Check | How | Result |
+| --- | --- | --- |
+| Diagram | `sha256sum docs/diagrams/checkout-prod.svg test/reference/prod.svg` after republishing with 1.1.0 | Both `384cd6088cf963fef19e560a42a3cecd0d723478a058658c860d54d929da1480`, the stage 6 value. The extension version is not in the SVG, so the bump changed no byte. |
+| Existing screenshots | `git diff --name-status` of `test/visual/screenshots/` from release 1.0.0 (`350d599`) and from stage 6 (`d76e083`) to stage 8 (`ac69e49`) | Since 1.0.0: 14 modified, all in stage 6 (6 diagram, 4 Publish, 4 Compare; see stage 6) and 4 added, all `view-file-section` in stage 8. Since stage 6: only the 4 additions. The other 12 Windows section screenshots are untouched. |
+| Existing tests | `git diff 0ffcda5 ac69e49` of `test/*.mjs` (the commit before stage 6 to stage 8) | Every change to an existing test is a removed digest assertion or contract field, the action count, an instruction-file assertion, a publish test's `docs/diagrams/` listing, or a new assertion named in the specification. The one exception is the stage 8 `stage4` ordering change recorded there. |
+| Response ceilings | `stage1`, `stage3`, `harbor` and `view-file` (C3-24) tests | Submit, `save_view` and error responses under 4 KiB, including `max-hidden-kinds` (50 kinds of 63 characters); detail responses under 16 KiB. Passed. |
+| Unit tests | `npm test` | 198 tests, 197 pass, 0 fail, 1 skipped (same skip as before) |
+| Without Helm | `npm run test:no-helm`, `npm run proof:offline` | 198 of 198; offline proof passed |
+| Fixtures | `npm run fixtures:check` (Helm v4.3.1+gc0d08d0) | All 10 cases match |
+| Browsers | `npm run test:visual` | 48 passed (24 each in Chromium and WebKit); no screenshot changed. See "Flaky test" below. |
+| Secret sentinel | `stage1`–`stage4`, `harbor`, `view-file` (C3-24), `reliability.spec.mjs`, `package:verify` | Absent from every response, state, SVG, report, log and view file. Passed. |
+| Package | `npm run package` twice | `dist/helm-architecture-1.1.0.zip`: 2,310,852 bytes, 312 files, 6,083,912 bytes unpacked. SHA-256 `f66041ac1a8e4875b6072a0f8dbb638b950065ab56ebdf3dd2f78f993808a853` both times. |
+| Clean install | `npm run package:verify` (PATH empty, network blocked) | 29 passed, 0 failed; the file list says `"version": "1.1.0"` |
+
+### Flaky test
+
+The first full `npm run test:visual` run after the version bump had one failure: `[webkit] view-file.spec.mjs` "the saved view is shown on first load; saving and publishing update the status". The next run started before its trace was saved, so the failing step is not known. It then passed in 5 more full runs (240 tests) and 24 runs of that test alone, 4 in parallel. No change was made, because the cause could not be seen. If it fails again, keep `test-results/playwright/*view-file*webkit*/trace.zip` and open it with `npx playwright show-trace`.
+
+### Release 1.1.0
+
+| Item | Value |
+| --- | --- |
+| Archive | `dist/helm-architecture-1.1.0.zip`: 2,310,852 bytes, 312 files, 6,083,912 bytes unpacked |
+| Archive SHA-256 (Windows build, this checkout) | `f66041ac1a8e4875b6072a0f8dbb638b950065ab56ebdf3dd2f78f993808a853`. Two builds gave the same bytes. |
+| File list | `dist/helm-architecture-1.1.0.files.json` (a SHA-256 per file) |
+| Published prod SVG | `384cd6088cf963fef19e560a42a3cecd0d723478a058658c860d54d929da1480` (1.0.0: `69f7b52d…6cfa10`) |
+| Bundled dependencies | Unchanged: `@viz-js/viz` 3.31.0 (MIT), `yaml` 2.9.1 (ISC) |
+
+### Linux screenshots
+
+Not done yet. Expected from the `ci` run with **update-screenshots**: the 14 Linux files matching stage 6's Windows changes, and 4 new `panel-420-{light,dark}-view-file-section-{chromium,webkit}-linux.png`. No other Linux file may change.
+
 ### Host exit test
 
-Not run yet: it needs VS Code with Copilot. Pending.
+Not run yet: the v2 stage 5 exit test on the 1.1.0 package in a clean folder. Pending.
