@@ -577,8 +577,16 @@ The first full `npm run test:visual` run after the version bump had one failure:
 
 ### Linux screenshots
 
-Not done yet. Expected from the `ci` run with **update-screenshots**: the 14 Linux files matching stage 6's Windows changes, and 4 new `panel-420-{light,dark}-view-file-section-{chromium,webkit}-linux.png`. No other Linux file may change.
+Done (2026-11-11), from the `ci` run with **update-screenshots** (the `linux-screenshots` artifact, 30 files). Each was compared byte for byte with the committed file:
 
-### Host exit test
+- 14 differ: exactly the 14 that stage 6 changed on Windows (`prod-standalone`, `panel-420-{light,dark}`, and the Publish and Compare sections, each in Chromium and WebKit).
+- 4 are new: `panel-420-{light,dark}-view-file-section-{chromium,webkit}-linux.png`.
+- The other 12 are byte-identical to the committed 1.0.0 references.
 
-Not run yet: the v2 stage 5 exit test on the 1.1.0 package in a clean folder. Pending.
+Reviewed by me: the diagram subtitle reads `helm v4.3.1+gc0d08d0` with 5 resources and 3 relationships; the Publish section shows SHA-256 `384cd608…`; the Compare note no longer mentions digests; the Saved view section shows the path, "Loaded from this file at revision 1.", the unsaved note, the Save view button and the publishing hint in light and dark, with nothing clipped.
+
+### Host exit test (2026-11-11)
+
+Passed, as reported by the user: the v2 stage 5 exit test on the 1.1.0 package in a clean folder from `npm run package:workspace`. The canvas opened at Version 1.1.0; Copilot rendered and submitted checkout prod, explained the Service → Deployment link, hid Secrets and laid the diagram out left to right, and published. After the canvas was closed, a new canvas showed checkout prod with the published view (left to right, no Secrets) on first display.
+
+**Status: stages 6 to 9 of `Helm-Canvas-Specification-v3.md` passed. Release 1.1.0 is ready.**
