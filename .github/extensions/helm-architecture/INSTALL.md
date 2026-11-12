@@ -13,15 +13,18 @@ The Helm Architecture canvas draws Kubernetes manifests as an inspectable archit
 
 1. Unzip the release archive at the root of your repository. It contains only `.github/extensions/helm-architecture/`, which holds this file, the code, the panel, the icons and the pinned dependencies. Nothing needs to be installed with npm.
 2. Optional, but recommended: check the files against the published list. Every file's SHA-256 is in `helm-architecture-<version>.files.json`, published next to the archive.
-3. Add the agent workflow to your repository's Copilot instructions. Copy the contents of [AGENT-INSTRUCTIONS.md](AGENT-INSTRUCTIONS.md) into `.github/copilot-instructions.md`, creating the file if you don't have one. Then add your own chart's release, chart path, namespace and values files under "Charts in this repository".
-4. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there, and the canvas writes its temporary report files there.
-5. If you want published diagrams in your docs, create `docs/architecture.md` with one marker pair per release and profile:
+3. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there, and the canvas writes its temporary report files there.
+4. If you want published diagrams in your docs, create `docs/architecture.md` with one marker pair per release and profile:
    ```markdown
    <!-- helm-architecture:<release>-<profile>:start -->
    <!-- helm-architecture:<release>-<profile>:end -->
    ```
    Also add `docs/diagrams/** -text` to `.gitattributes`, so published images keep their exact bytes and SHA-256.
-6. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Helm Architecture** canvas.
+5. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Helm Architecture** canvas.
+
+The agent workflow needs no setup. It ships in [AGENT-INSTRUCTIONS.md](AGENT-INSTRUCTIONS.md), and the canvas's action descriptions point Copilot to it. Copilot finds your chart from what you ask, or by looking for a `Chart.yaml`.
+
+Your own `.github/copilot-instructions.md`, if you have one, is left alone: installing or using the extension never creates, replaces or edits it.
 
 ## Use
 

@@ -1,7 +1,13 @@
-<!-- Copy this file's contents into .github/copilot-instructions.md in the repository where the extension is installed. -->
 # Helm Architecture canvas: agent workflow
 
 This repository has the Copilot canvas **Helm Architecture**, that draws Kubernetes manifests as an architecture diagram. The canvas never runs Helm. You render charts with your own terminal tools, then pass the canvas one file path.
+
+## Finding the chart
+
+- Use the chart, release, namespace and values files the user names.
+- Otherwise, look for a `Chart.yaml` and the values files beside it.
+- If more than one chart or values set fits, ask the user which one to render.
+- For a chart that was submitted before, the panel's refresh prompt already names the chart, release, namespace and values files.
 
 ## Render and submit a chart
 
@@ -72,9 +78,3 @@ When the user asks you to fix something the diagram shows (for example a Service
   - Report `docsStatus`.
   - If it is `missing_or_ambiguous` or `conflict`, give the user the returned `markdown` snippet. Do not add markers or edit the page yourself unless asked.
 - Publishing the same revision again writes identical bytes and never adds a second embed.
-
-## Charts in this repository
-
-<!-- Fill in one entry per chart, for example:
-- checkout: chart `charts/checkout`, release `checkout`, namespace `shop`; profiles: staging = `values/common.yaml`, `values/staging.yaml`; prod = `values/common.yaml`, `values/prod.yaml`
--->

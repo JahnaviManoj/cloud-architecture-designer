@@ -4,10 +4,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertSafeName, readZip, writeZip } from "../scripts/zip.mjs";
+import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const EXT = join(ROOT, ".github", "extensions", "helm-architecture");
@@ -70,10 +71,48 @@ test("release invariants: exact dependency pins, matching lockfile, version, and
     for (const f of ["INSTALL.md", "AGENT-INSTRUCTIONS.md", "extension.mjs", "assets/icons/LICENSE-kubernetes-community.txt"]) {
         assert.ok(files.includes(f), `${f} ships with the extension`);
     }
-    // The shipped instructions are generic: nothing that only makes sense in this repository.
+});
+
+test("C2-1: this repository has no .github/copilot-instructions.md", () => {
+    assert.ok(!existsSync(join(ROOT, ".github", "copilot-instructions.md")));
+});
+
+test("C2-2: the shipped instructions are the only copy and installing never edits the user's instructions file", () => {
     const agent = readFileSync(join(EXT, "AGENT-INSTRUCTIONS.md"), "utf8");
-    assert.doesNotMatch(agent, /test\/fixtures/);
-    assert.match(agent, /## Charts in this repository/);
+    assert.doesNotMatch(agent, /copilot-instructions/);
+    assert.doesNotMatch(agent, /test\/fixtures/, "nothing that only makes sense in this repository");
+    assert.match(agent, /## Finding the chart/);
+    const install = readFileSync(join(EXT, "INSTALL.md"), "utf8");
+    const paragraphs = install.split(/\r?\n\s*\r?\n/).filter((p) => p.includes("copilot-instructions"));
+    assert.ok(paragraphs.length > 0, "INSTALL.md says the user's instructions file is left alone");
+    for (const p of paragraphs) {
+        assert.doesNotMatch(p, /copy|paste/i, `no instruction to copy into the user's instructions file: ${p}`);
+        assert.match(p, /left alone/);
+    }
+});
+
+test("C2-3: the canvas and submit_manifests descriptions point to AGENT-INSTRUCTIONS.md, which exists there", async () => {
+    const pointer = ".github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md";
+    assert.ok(existsSync(join(ROOT, ...pointer.split("/"))), "the pointer is not dead");
+    const c = createCanvasOptions();
+    try {
+        assert.ok(c.options.description.includes(`Full workflow: ${pointer}.`), "canvas description");
+        const submit = c.options.actions.find((a) => a.name === "submit_manifests");
+        assert.ok(submit.description.endsWith(`Full workflow: ${pointer}.`), "submit_manifests description");
+    } finally {
+        await c.closeAll();
+    }
+});
+
+test("C2-4: every registered action is named in AGENT-INSTRUCTIONS.md", async () => {
+    const agent = readFileSync(join(EXT, "AGENT-INSTRUCTIONS.md"), "utf8");
+    const c = createCanvasOptions();
+    try {
+        assert.ok(c.options.actions.length >= 5);
+        for (const a of c.options.actions) assert.ok(agent.includes(`\`${a.name}\``), `${a.name} is documented`);
+    } finally {
+        await c.closeAll();
+    }
 });
 
 test("CI's Playwright image matches the pinned @playwright/test version", () => {

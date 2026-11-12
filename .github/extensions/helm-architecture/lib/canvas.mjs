@@ -23,6 +23,7 @@ const SUBMIT_DESCRIPTION = [
     "Returns renderId and revision (use them with inspect_graph and set_view), node and edge counts, diagnosticCount (the full total) and up to 10 diagnostics;",
     "when there are more, detailsPath names a workspace JSON file listing them. That file keeps at most 1000; diagnosticsRetainedTruncated:true means more were produced.",
     "The diagram shows declared, client-rendered configuration, not live cluster state.",
+    "Full workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md.",
 ].join(" ");
 
 const INSPECT_DESCRIPTION = [
@@ -105,7 +106,8 @@ export function createCanvasOptions({
         description:
             "Draws an inspectable architecture diagram from Kubernetes manifests that the agent renders with Helm: submit them (submit_manifests), "
             + "explain relationships with their manifest evidence (inspect_graph), change the view (set_view), compare submissions (compare_snapshots) "
-            + "and save the image to docs/diagrams (publish_diagram).",
+            + "and save the image to docs/diagrams (publish_diagram). "
+            + "Full workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md.",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         actions: [
             {

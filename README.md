@@ -21,7 +21,6 @@ Submissions can be inspected, re-viewed, compared and published into `docs/`.
 1. Get the release archive. Build it with `npm run package`, which writes `dist/helm-architecture-1.0.0.zip` next to its file list and SHA-256, or take the `release-package` artifact from a CI run.
 2. Unzip it at the root of the repository that holds your charts. It contains only `.github/extensions/helm-architecture/`.
 3. Follow [.github/extensions/helm-architecture/INSTALL.md](.github/extensions/helm-architecture/INSTALL.md):
-   - copy `AGENT-INSTRUCTIONS.md` into `.github/copilot-instructions.md`
    - ignore `.cache/`
    - optionally add a `docs/architecture.md` with marker lines
 4. In VS Code, run **Developer: Reload Window** and ask Copilot to open the **Helm Architecture** canvas.
@@ -44,7 +43,7 @@ Details that do not fit a response are written to `.cache/helm-architecture/repo
 
 Published images are written through a temporary file and a rename. The docs update needs exactly one pair of marker lines, re-reads the page just before writing, and never adds markers. `.gitattributes` keeps `docs/diagrams/**` byte-exact, so a committed image keeps the SHA-256 it was published with.
 
-The agent's workflow (render with Helm, contract, submit, inspect, compare, fix, publish) is in [.github/copilot-instructions.md](.github/copilot-instructions.md). On Windows, redirect Helm's output through `cmd /c "helm template … > manifests.yaml"`, because Windows PowerShell's `>` re-encodes it.
+The agent's workflow (find the chart, render with Helm, contract, submit, inspect, compare, fix, publish) is in [AGENT-INSTRUCTIONS.md](.github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md), the only copy. It ships with the extension, and the action descriptions point Copilot to it, so nothing is copied into `.github/copilot-instructions.md`. On Windows, redirect Helm's output through `cmd /c "helm template … > manifests.yaml"`, because Windows PowerShell's `>` re-encodes it.
 
 The workspace root is the Copilot session's working directory. In a multi-root workspace, that is the folder the session started in.
 
@@ -63,7 +62,7 @@ npm run test:visual:install # Playwright's pinned Chromium and WebKit, once
 | `npm run test:visual` | Playwright in Chromium and WebKit: the real panel at 420 px in light and dark, the standalone SVG, panel interactions, and recovery and isolation. Playwright starts `scripts/harness.mjs`, a test-only stand-in for the Copilot host. Screenshots are compared with `test/visual/screenshots/<name>-<browser>-<platform>.png`, and traces of failed tests are kept in `test-results/playwright/`. `test:visual:update` accepts new screenshots after an intended change; review them before committing. |
 | `npm run package` | Builds `dist/helm-architecture-<version>.zip` with its file list (`.files.json`, a SHA-256 per file) and `.zip.sha256`. Checks the exact dependency pins against the lockfile and `node_modules` first. The same sources give the same archive. |
 | `npm run package:verify` | Checks the archive against its SHA-256, file list and the current sources. Unpacks it into an empty folder outside the repository and runs open → submit → inspect → set_view → compare → publish → close → reopen, with an empty PATH and the network blocked. Writes `test-results/stage5/package-verify.json`. |
-| `npm run package:workspace -- <folder>` | Unpacks the archive into a new folder set up as a fresh repository, for a clean VS Code install test. It adds the checkout chart, a docs page with markers, and the agent instructions. |
+| `npm run package:workspace -- <folder>` | Unpacks the archive into a new folder set up as a fresh repository, for a clean VS Code install test. It adds the checkout chart, a docs page with markers, `.gitignore` and `.gitattributes`, and no Copilot instructions file. |
 | `npm run ingest -- <contractPath>...` | Calls the registered actions on a real canvas instance and prints each response. Options:<br>- `--resources`, `--graph`<br>- `--hide <Kind,...>`, `--inspect <id\|outline>`<br>- `--compare`, `--publish` (with `--target <path>` and `--update-docs`)<br>- `--svg <file>`, `--panel`, `--workspace <dir>` |
 | `npm run fixtures:render` / `fixtures:check` | Re-renders the Helm fixtures (needs Helm): `render` rewrites them, `check` compares byte for byte. |
 | `npm run proof:offline` | Renders an icon with Helm, Python and Graphviz unreachable and the network blocked. Writes `test-results/stage0/`. |
@@ -144,7 +143,7 @@ Ceilings:
 .github/extensions/helm-architecture/   the extension, as packaged
   extension.mjs        SDK entry point (the only file that imports the SDK)
   INSTALL.md           installation steps for another repository
-  AGENT-INSTRUCTIONS.md the generic agent workflow to copy into .github/copilot-instructions.md
+  AGENT-INSTRUCTIONS.md the agent workflow, the only copy (the action descriptions point to it)
   lib/                 canvas (action declarations), instance (shared handlers), loopback server,
                        renderer, icons, SVG safety,
                        ingestion (paths, contract, manifests, kubernetes, diagnostics, workers),
@@ -153,7 +152,6 @@ Ceilings:
                        compare (semantic diff), publish (target rules, atomic writes, docs markers)
   panel/               panel HTML, CSS, JS and the bundled fixture image
   assets/icons/        Kubernetes icons (Apache-2.0, kubernetes/community), registry.json with origin and license per icon
-.github/copilot-instructions.md         this repository's agent workflow (the generic one plus the test chart)
 .github/workflows/ci.yml                continuous integration
 docs/                  the checkout architecture page and its published diagram
 test/                  node:test suites, one per stage

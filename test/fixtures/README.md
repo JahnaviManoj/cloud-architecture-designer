@@ -36,6 +36,16 @@ After Helm succeeds, the script writes the manifest and then `contract.json` las
 
 Recorded with Helm v4.3.1+gc0d08d0 on Windows (win32-x64), 2026-11-03.
 
+## Asking Copilot to render the test chart
+
+The agent workflow is in `.github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md`. In this repository, the test chart to name in a request is:
+
+- release `checkout`, chart `charts/checkout`, namespace `shop`
+- run from `test/fixtures/source`, with values `values/common.yaml` then `values/prod.yaml` (or `values/staging.yaml`)
+- write the output to the workspace-root `.cache/` directory, not inside `test/fixtures`
+
+The broken-selector case is rendered with `values/common.yaml`, `values/prod.yaml`, then `variants/broken-selector.yaml`. The fix is the selector in `variants/broken-selector.yaml`.
+
 ## The secret sentinel
 
 `values.yaml` sets `secret.apiToken: HELM_ARCH_SENTINEL_9f2c41`. It reaches the rendered manifests in three places: Secret `stringData` (and base64 in `data`), a literal container environment value, and a Deployment annotation. Tests assert that neither the raw nor the base64 form appears in any response, snapshot, panel state or process output.

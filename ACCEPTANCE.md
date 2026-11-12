@@ -486,3 +486,26 @@ The contract has three top-level fields (`schemaVersion`, `manifestPath`, `prove
 ### Visual review (mine, 2026-11-11)
 
 `prod-standalone` and `panel-420-light` / `panel-420-dark` in Chromium and WebKit: the subtitle reads `helm v4.3.1+gc0d08d0`, with 5 resources and 3 relationships, the same icons and labels, and nothing clipped.
+
+## Stage 7: One instruction file
+
+`.github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md` is the only copy of the agent workflow. `.github/copilot-instructions.md` is deleted from this repository. Its test-chart lines (release, chart path, namespace, values files, where the broken-selector fix lives) moved to `test/fixtures/README.md`, and the line quoting the prod manifest's SHA-256 was dropped. `AGENT-INSTRUCTIONS.md` lost its "copy this file" comment and its "Charts in this repository" placeholder, and gained "Finding the chart". The canvas description and the `submit_manifests` description end with `Full workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md.` `INSTALL.md` no longer has a copy step and says that an existing `.github/copilot-instructions.md` is left alone. `npm run package:workspace` no longer writes one.
+
+### Automated results (2026-11-11)
+
+| Check | Result |
+| --- | --- |
+| `npm test` | 170 tests, 169 pass, 0 fail, 1 skipped (same skip as before); adds C2-1 to C2-4 |
+| `npm run test:visual` | 40 passed; no screenshot changed |
+| `npm run package`, `npm run package:verify` | Built (311 files); 27 passed, 0 failed |
+| `npm run test:no-helm`, `npm run proof:offline` | Passed |
+| Description lengths (C2-5) | canvas 399, `submit_manifests` 1535, `inspect_graph` 1086, `set_view` 814, `compare_snapshots` 860, `publish_diagram` 943 characters; all under 2000 |
+| Clean workspace (C2-6) | `npm run package:workspace -- <folder>`: `.github/` contains only `extensions/`; no `copilot-instructions.md` |
+
+### Differences from the plan
+
+- "Finding the chart" sits before "Render and submit a chart" rather than at the end where the placeholder was, so the agent reads it before rendering.
+
+### Host exit test
+
+Not run yet: it needs VS Code with Copilot. Pending.
