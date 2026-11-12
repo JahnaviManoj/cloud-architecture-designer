@@ -39,8 +39,8 @@ check("extension.mjs imports only the host SDK and the canvas module",
 const { createCanvasOptions } = await import(pathToFileURL(join(ext, "lib", "canvas.mjs")).href);
 const canvas = createCanvasOptions();
 const names = canvas.options.actions.map((a) => a.name);
-check("five actions are registered", JSON.stringify(names) === JSON.stringify(
-    ["submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram"]), names);
+check("six actions are registered", JSON.stringify(names) === JSON.stringify(
+    ["submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view"]), names);
 
 const ctx = { sessionId: "verify", extensionId: "helm-architecture", canvasId: "helm-architecture", instanceId: "verify-1", session: { workingDirectory: ws } };
 const call = async (name, input) => {
@@ -81,6 +81,8 @@ const pub = await call("publish_diagram", { expectedRevision: 3, updateDocs: tru
 const file = existsSync(join(ws, "docs", "diagrams", "checkout-prod.svg")) ? readFileSync(join(ws, "docs", "diagrams", "checkout-prod.svg")) : Buffer.alloc(0);
 check("publish writes the revision's exact SVG", pub.ok && sha256(file) === pub.svgSha256 && pub.svgSha256 === view.svgSha256, pub.code);
 check("docs section updated", pub.docsStatus === "updated", pub.docsStatus);
+check("publish also writes the view file", pub.viewFileStatus === "written" && pub.viewPath === "docs/diagrams/checkout-prod.view.yaml"
+    && existsSync(join(ws, "docs", "diagrams", "checkout-prod.view.yaml")), pub.viewFileStatus);
 const again = await call("publish_diagram", { expectedRevision: 3, updateDocs: true });
 check("publishing again is unchanged and byte-identical", again.docsStatus === "unchanged" && again.svgSha256 === pub.svgSha256);
 const docs = readFileSync(join(ws, "docs", "architecture.md"), "utf8");
@@ -100,6 +102,9 @@ check("closing stops the server and workers", !instance.server.listening && !ins
 const reopened = await canvas.options.open(ctx);
 const fresh = await canvas.instances.get(ctx.instanceId);
 check("reopening gives a new, empty instance", reopened.url !== opened.url && fresh.revision === 0 && fresh.activeRenderId === null);
+const back = await call("submit_manifests", { contractPath: ".cache/helm-architecture/checkout-prod-001/contract.json" });
+check("the published view comes back in the new instance", back.ok && back.viewSource === "file" && back.revision === 1
+    && back.view.direction === "LR" && back.view.hiddenKinds.join() === "Secret" && back.svgSha256 === pub.svgSha256, back.code ?? back.viewSource);
 await canvas.closeAll();
 
 check("no network access was attempted", (globalThis.__networkAttempts ?? []).length === 0, globalThis.__networkAttempts);

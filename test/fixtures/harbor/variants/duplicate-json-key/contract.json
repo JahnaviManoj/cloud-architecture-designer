@@ -2,7 +2,6 @@
   "schemaVersion": 1,
   "manifestPath": "../../prod/manifests.yaml",
   "manifestPath": "../../staging/manifests.yaml",
-  "manifestSha256": "a240e4bf287b3805ba5039fa8c4408369403127230f28ebdd0f86f54aec92f17",
   "provenance": {
     "producer": "helm",
     "producerVersion": "v4.3.1",

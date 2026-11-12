@@ -1,4 +1,4 @@
-// Fixed manifest parse worker. Receives verified manifest bytes (transferred,
+// Fixed manifest parse worker. Receives manifest bytes (transferred,
 // not copied), returns only the sanitized projection and, when asked, the
 // relationships derived from it. Raw YAML never leaves this thread, and graph
 // derivation runs here too, under the same timeout and memory allowance, so a

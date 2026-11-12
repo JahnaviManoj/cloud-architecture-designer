@@ -1,10 +1,8 @@
-// Stage 1 tests: contract validation, workspace paths, digest verification,
-// YAML parsing, Kubernetes projection, limits, panel state and secret hygiene.
+// Stage 1 tests: contract validation, workspace paths, YAML parsing, Kubernetes projection, limits, panel state and secret hygiene.
 // Run with `npm test`. No Copilot host, Helm or network is required.
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { request } from "node:http";
 import {
@@ -63,8 +61,6 @@ function tempWorkspace() {
     return dir;
 }
 
-const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-
 const provenance = (overrides = {}) => ({
     producer: "helm", producerVersion: "v4.3.1", chart: "charts/checkout", release: "checkout", profile: "prod",
     namespace: "shop", values: ["values/common.yaml", "values/prod.yaml"], sourceRevision: null,
@@ -78,7 +74,7 @@ function writeSubmission(ws, dir, manifest, { contract = {}, rawContract } = {})
     const bytes = Buffer.isBuffer(manifest) ? manifest : Buffer.from(manifest, "utf8");
     writeFileSync(join(abs, "manifests.yaml"), bytes);
     const body = rawContract ?? JSON.stringify({
-        schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: sha256(bytes), provenance: provenance(), ...contract,
+        schemaVersion: 1, manifestPath: "manifests.yaml", provenance: provenance(), ...contract,
     });
     writeFileSync(join(abs, "contract.json"), body);
     return `${dir}/contract.json`;
@@ -122,8 +118,8 @@ test("the bundled YAML parser is checked with the renderer assets", () => {
 
 // --- Fixture ingestion -----------------------------------------------------------
 
-test("staging and prod fixtures ingest through contract paths with verified digests", async () => {
-    const { instance } = await openInstance(ROOT, { now: () => new Date("2026-11-03T10:00:00Z") });
+test("staging and prod fixtures ingest through contract paths without a digest", async () => {
+    const { instance, url } = await openInstance(ROOT, { now: () => new Date("2026-11-03T10:00:00Z") });
 
     const staging = await instance.ingest({ contractPath: `${FIX}/rendered/staging/contract.json` });
     assert.equal(staging.ok, true, JSON.stringify(staging));
@@ -142,13 +138,18 @@ test("staging and prod fixtures ingest through contract paths with verified dige
     assert.deepEqual(ids(prodSnap).filter((id) => !ids(stagingSnap).includes(id)),
         ["k8s/networking.k8s.io/Ingress/namespaced/shop/checkout"], "Ingress is the only prod-only resource");
 
-    // The digest is the extension's own, over the committed bytes, and matches the contract.
+    assert.equal(stagingSnap.resources.length, 4);
+    assert.equal(prodSnap.resources.length, 5);
+
+    // Contracts have three top-level fields; nothing the extension keeps or returns carries a manifest digest.
+    const state = JSON.parse((await get(url + "state.json")).body);
+    assert.equal("manifestSha256" in state.snapshot, false, "panel state");
     for (const [name, snap, res] of [["staging", stagingSnap, staging], ["prod", prodSnap, prod]]) {
         const bytes = readFileSync(join(ROOT, FIX, "rendered", name, "manifests.yaml"));
         const contract = JSON.parse(readFileSync(join(ROOT, FIX, "rendered", name, "contract.json"), "utf8"));
-        assert.equal(snap.manifestSha256, sha256(bytes));
-        assert.equal(snap.manifestSha256, contract.manifestSha256);
-        assert.equal(res.manifestSha256, snap.manifestSha256);
+        assert.deepEqual(Object.keys(contract), ["schemaVersion", "manifestPath", "provenance"]);
+        assert.equal("manifestSha256" in snap, false, `${name} retained snapshot`);
+        assert.equal("manifestSha256" in res, false, `${name} response`);
         assert.equal(snap.manifestBytes, bytes.length);
         assert.deepEqual(snap.provenance, { ...contract.provenance });
     }
@@ -212,16 +213,42 @@ test("a snapshot survives deletion of its contract and manifest files", async ()
 
     const res = await instance.ingest({ contractPath: ".cache/helm-architecture/checkout-prod-001/contract.json" });
     assert.equal(res.ok, true, JSON.stringify(res));
-    const digest = res.manifestSha256;
     rmSync(join(ws, ".cache"), { recursive: true, force: true });
 
     const snap = instance.snapshots.get(res.renderId);
-    assert.equal(snap.manifestSha256, digest);
     assert.deepEqual(ids(snap), PROD_IDS);
     const state = JSON.parse((await get(url + "state.json")).body);
     assert.equal(state.snapshot.renderId, res.renderId);
-    assert.equal(state.snapshot.manifestSha256, digest);
     assert.equal(state.snapshot.resources.length, 5);
+});
+
+test("a manifest edited after its contract was written is accepted (no digest check)", async () => {
+    // Pins the accepted loss from dropping the digest: valid YAML changed after Helm finished still ingests.
+    const ws = tempWorkspace();
+    const dir = join(ws, ".cache", "helm-architecture", "checkout-prod-edited");
+    mkdirSync(dir, { recursive: true });
+    cpSync(join(ROOT, FIX, "rendered", "prod"), dir, { recursive: true });
+    const original = readFileSync(join(dir, "manifests.yaml"));
+    const edited = Buffer.concat([original, Buffer.from("# edited after the contract\n")]);
+    writeFileSync(join(dir, "manifests.yaml"), edited);
+    const { instance } = await openInstance(ws);
+
+    const res = await instance.ingest({ contractPath: ".cache/helm-architecture/checkout-prod-edited/contract.json" });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.deepEqual(ids(instance.activeSnapshot), PROD_IDS);
+    assert.equal(instance.activeSnapshot.manifestBytes, edited.length, "the edited bytes were read");
+});
+
+test("a contract that still carries manifestSha256 is rejected like any unknown field", async () => {
+    const ws = tempWorkspace();
+    const bytes = readFileSync(join(ROOT, FIX, "rendered/prod/manifests.yaml"));
+    writeSubmission(ws, "old", bytes, { contract: { manifestSha256: "a".repeat(64) } });
+    const { instance } = await openInstance(ws);
+    const res = await instance.ingest({ contractPath: "old/contract.json" });
+    assert.equal(res.ok, false);
+    assert.equal(res.code, "CONTRACT_INVALID");
+    assert.deepEqual(res.diagnostics.map((d) => `${d.code}@${d.pointer}`), ["CONTRACT_UNKNOWN_FIELD@/manifestSha256"]);
+    assert.equal(instance.snapshots.size, 0, "no snapshot is installed");
 });
 
 test("edge-case kinds: Lists, empty documents, scopes, CRDs, hooks, CronJob nesting and references", async () => {
@@ -274,7 +301,6 @@ test("edge-case kinds: Lists, empty documents, scopes, CRDs, hooks, CronJob nest
 test("rejected submissions return distinct codes and install no snapshot", async () => {
     const { instance } = await openInstance();
     const cases = [
-        [{ contractPath: `${FIX}/variants/digest-mismatch/contract.json` }, "MANIFEST_DIGEST_MISMATCH"],
         [{ contractPath: `${FIX}/variants/path-escape/contract.json` }, "PATH_OUTSIDE_WORKSPACE"],
         [{ contractPath: `${FIX}/variants/missing-manifest/contract.json` }, "FILE_READ_FAILED"],
         [{ contractPath: `${FIX}/variants/malformed/contract.json` }, "YAML_PARSE_FAILED"],
@@ -370,7 +396,7 @@ test("at most 10 snapshots are retained; the active one is never evicted", async
 // --- Contract validation ---------------------------------------------------------
 
 test("contract validation rejects unknown, missing and malformed fields with pointers", () => {
-    const base = { schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: "a".repeat(64), provenance: provenance() };
+    const base = { schemaVersion: 1, manifestPath: "manifests.yaml", provenance: provenance() };
     const parse = (value) => parseContract(Buffer.from(typeof value === "string" ? value : JSON.stringify(value)));
     assert.equal(parse(base).provenance.release, "checkout");
 
@@ -379,8 +405,7 @@ test("contract validation rejects unknown, missing and malformed fields with poi
         [{ ...base, provenance: provenance({ cmd: "rm -rf /" }) }, "/provenance/cmd", "CONTRACT_UNKNOWN_FIELD"],
         [{ ...base, schemaVersion: 2 }, "/schemaVersion", "CONTRACT_SCHEMA_UNSUPPORTED"],
         [{ ...base, schemaVersion: "1" }, "/schemaVersion", "CONTRACT_SCHEMA_UNSUPPORTED"],
-        [{ ...base, manifestSha256: "A".repeat(64) }, "/manifestSha256", "CONTRACT_FIELD_INVALID"],
-        [{ ...base, manifestSha256: "a".repeat(63) }, "/manifestSha256", "CONTRACT_FIELD_INVALID"],
+        [{ ...base, manifestSha256: "a".repeat(64) }, "/manifestSha256", "CONTRACT_UNKNOWN_FIELD"],
         [(({ manifestPath, ...rest }) => rest)(base), "/manifestPath", "CONTRACT_MISSING_FIELD"],
         [{ ...base, provenance: provenance({ release: "Checkout" }) }, "/provenance/release", "CONTRACT_FIELD_INVALID"],
         [{ ...base, provenance: provenance({ profile: "prod_eu" }) }, "/provenance/profile", "CONTRACT_FIELD_INVALID"],
@@ -459,7 +484,7 @@ test("a link inside the workspace that points outside it is rejected", async (t)
     const bytes = readFileSync(join(ROOT, FIX, "rendered/prod/manifests.yaml"));
     mkdirSync(join(ws, "m"), { recursive: true });
     writeFileSync(join(ws, "m", "prod.yaml"), bytes);
-    writeSubmission(ws, "c/deep", "unused", { contract: { manifestPath: "../../m/prod.yaml", manifestSha256: sha256(bytes) } });
+    writeSubmission(ws, "c/deep", "unused", { contract: { manifestPath: "../../m/prod.yaml" } });
     const ok = await instance.ingest({ contractPath: "c\\deep\\contract.json" });
     assert.equal(ok.ok, true, JSON.stringify(ok));
 
@@ -604,7 +629,7 @@ test("the sentinel never reaches responses, snapshots, panel state or process ou
         const texts = [];
         for (const path of [
             "rendered/staging", "rendered/prod", "rendered/prod-broken-selector", "rendered/prod-missing-secret",
-            "variants/malformed", "variants/kinds", "variants/duplicate", "variants/digest-mismatch",
+            "variants/malformed", "variants/kinds", "variants/duplicate",
         ]) {
             const res = await instance.ingest({ contractPath: `${FIX}/${path}/contract.json` });
             assert.ok(Buffer.byteLength(JSON.stringify(res)) < 4096, `${path} response is under 4 KiB`);

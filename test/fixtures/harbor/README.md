@@ -12,7 +12,7 @@ it points to. Release `harbor`, namespace `harbor` throughout.
 
 ```text
 harbor/
-├── .gitattributes          keeps git from rewriting bytes (digests depend on them)
+├── .gitattributes          keeps git from rewriting Helm's exact bytes
 ├── README.md, TESTING.md
 ├── values/                 Helm values: common.yaml + one override per profile
 ├── staging/ prod/ nodeport/ gateway/ chart-defaults/
@@ -32,7 +32,7 @@ harbor/
   the contract's own directory, and provenance `values` paths are relative to
   this folder (they are informational only).
 - **Keep `.gitattributes`.** With `core.autocrlf=true`, git would convert
-  line endings on checkout and every digest would break.
+  line endings on checkout and the manifests would no longer be Helm's bytes.
 - **Adjust `contractPath` to the new location.** It is relative to the
   workspace root. TESTING.md assumes `test/fixtures/harbor/`. If you place the
   folder elsewhere, find and replace that prefix.
@@ -45,7 +45,7 @@ harbor/
 | `prod` | common, prod | 35 | 30 | External DB and Redis; scaled replicas; PVCs; PDBs; exporter; `ServiceMonitor` (custom kind); pre-upgrade hook `Job` |
 | `nodeport` | common, nodeport | 32 | 28 | No Ingress. Traffic enters at `Service/harbor` (NodePort) → `Deployment/harbor-nginx`. |
 | `gateway` | common, gateway | 30 | 26 | `HTTPRoute` entry point. Custom kind with no CRD and no v1 edge rule, so it is isolated. |
-| `chart-defaults` | *(none)* | 31 | 29 | The chart as shipped. **Random keys and certificates give a new digest on every render.** |
+| `chart-defaults` | *(none)* | 31 | 29 | The chart as shipped. **Random keys and certificates give different bytes on every render.** |
 
 The counts come from `tools/reference-graph.py`, which applies the spec's v1
 rules. Its nodes, edges and evidence pointers match the extension exactly, and
@@ -66,7 +66,7 @@ ConfigMaps `harbor-core`, `harbor-exporter-env`, `harbor-jobservice` and
 
 ```sh
 # --config core.autocrlf=false is required on Windows. Without it, CRLF from the
-# templates leaks into the render and the digests become machine-specific.
+# templates leaks into the render and the bytes become machine-specific.
 # The script refuses CRLF output.
 git clone --config core.autocrlf=false https://github.com/goharbor/harbor-helm /tmp/harbor-helm
 git -C /tmp/harbor-helm checkout ed46e35fc022100d90c9fd743e72ddc8b5b82de4

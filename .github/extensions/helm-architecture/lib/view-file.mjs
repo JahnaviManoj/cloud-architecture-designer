@@ -1,0 +1,379 @@
+// Saved view files: docs/diagrams/<release>-<profile>.view.yaml.
+//
+// The format (Helm-Canvas-Specification-v3.md, "Change 3"):
+//
+//   # Helm Architecture saved view. ...
+//   schemaVersion: 1
+//   diagram:            release and profile that own the file (optional when reading)
+//     release: checkout
+//     profile: prod
+//   view:               required; missing settings take the default, not the canvas's value
+//     groupBy: namespace
+//     direction: LR
+//     hiddenKinds:
+//       - ConfigMap
+//   generator:          optional; recorded for people, never applied
+//     extension: "1.1.0"
+//
+// This module only parses, validates and serializes bytes. Reading and writing
+// the file, and choosing when to do so, is the canvas instance's job.
+//
+// Parsing rejects instead of guessing. Messages are written here and may quote
+// only: an unknown key name, the schemaVersion value, one offending groupBy,
+// direction or kind value, the diagram release and profile, and generator
+// versions, each through safeText and cut to 64 characters.
+
+import { Composer, LineCounter, Parser, isAlias, isMap, isScalar, isSeq } from "yaml";
+import { CodedError } from "./worker-jobs.mjs";
+import { diagnostic, safeText } from "./diagnostics.mjs";
+import { DEFAULT_VIEW, VIEW_LIMITS, normalizeView } from "./view.mjs";
+
+export const VIEW_FILE_SCHEMA_VERSION = 1;
+export const MAX_VIEW_FILE_BYTES = 16 * 1024;
+export const VIEW_FILE_COMMENT =
+    "# Helm Architecture saved view. Applied when this release and profile is submitted; written by publish_diagram and save_view.";
+
+const NAME = /^[a-z][a-z0-9-]{0,39}$/;
+const KIND = /^[A-Za-z][A-Za-z0-9]{0,62}$/;
+const GENERATOR_VALUE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+const GENERATOR_KEYS = ["extension", "viz", "graphviz"];
+const GENERATOR_LABEL = { extension: "extension", viz: "Viz.js", graphviz: "Graphviz" };
+/** Plain words that some YAML readers take as null or a boolean; such a kind is written double-quoted. */
+const NEEDS_QUOTES = /^(null|true|false|yes|no|on|off|y|n|~)$/i;
+const QUOTE_MAX = 64;
+
+const TOP_LEVEL = ["schemaVersion", "diagram", "view", "generator"];
+const VIEW_KEYS = ["groupBy", "direction", "hiddenKinds"];
+const DIAGRAM_KEYS = ["release", "profile"];
+
+/** Path segments of the view file for a release and profile. */
+export function viewFileSegments(provenance) {
+    return ["docs", "diagrams", `${provenance.release}-${provenance.profile}.view.yaml`];
+}
+
+/** Workspace-relative path of the view file for a release and profile. */
+export const viewFilePath = (provenance) => viewFileSegments(provenance).join("/");
+
+const quote = (value) => safeText(value, QUOTE_MAX);
+const pointerToken = (key) => quote(key).replace(/~/g, "~0").replace(/\//g, "~1");
+
+/** The running versions that may be written as `generator`: unknown or unsafe ones are dropped. */
+export function generatorFields(running = {}) {
+    const out = {};
+    for (const key of GENERATOR_KEYS) {
+        const value = running[key];
+        if (typeof value === "string" && GENERATOR_VALUE.test(value)) out[key] = value;
+    }
+    return out;
+}
+
+/**
+ * The exact bytes of a view file. A fixed layout written by hand, so the bytes
+ * never depend on a YAML library version.
+ * @param {{ release: string, profile: string, view: typeof DEFAULT_VIEW, generator?: object }} input
+ */
+export function serializeViewFile({ release, profile, view, generator = {} }) {
+    const { view: v, error } = normalizeView(view);
+    if (error) throw new CodedError("INVALID_INPUT", error);
+    if (!NAME.test(release) || !NAME.test(profile)) throw new CodedError("INVALID_INPUT", "release and profile must be valid names.");
+    const lines = [
+        VIEW_FILE_COMMENT,
+        `schemaVersion: ${VIEW_FILE_SCHEMA_VERSION}`,
+        "diagram:",
+        `  release: ${release}`,
+        `  profile: ${profile}`,
+        "view:",
+        `  groupBy: ${v.groupBy}`,
+        `  direction: ${v.direction}`,
+    ];
+    if (v.hiddenKinds.length) {
+        lines.push("  hiddenKinds:", ...v.hiddenKinds.map((k) => `    - ${NEEDS_QUOTES.test(k) ? `"${k}"` : k}`));
+    } else {
+        lines.push("  hiddenKinds: []");
+    }
+    const g = generatorFields(generator);
+    const keys = GENERATOR_KEYS.filter((k) => k in g);
+    if (keys.length) lines.push("generator:", ...keys.map((k) => `  ${k}: "${g[k]}"`));
+    return Buffer.from(lines.join("\n") + "\n", "utf8");
+}
+
+// --- Parsing -----------------------------------------------------------------------
+
+/**
+ * Parses and validates view file bytes.
+ * @param {Uint8Array} bytes
+ * @param {object} options
+ * @param {string} options.path              workspace-relative path, for messages
+ * @param {string|null} [options.extensionVersion]  for the unsupported-version message
+ * @param {{release: string, profile: string}} [options.owner]  the pair loading the file
+ * @returns {{ view: typeof DEFAULT_VIEW, diagram: {release: string, profile: string}|null, generator: object|null }}
+ * @throws {CodedError} VIEW_FILE_INVALID, VIEW_FILE_SCHEMA_UNSUPPORTED or VIEW_FILE_OWNER_MISMATCH
+ */
+export function parseViewFile(bytes, { path, extensionVersion = null, owner } = {}) {
+    const { root, at } = parseSyntax(bytes, path);
+    const position = (node) => (node?.range ? at(node.range[0]) : {});
+    const fields = mapEntries(root);
+
+    // schemaVersion first: a newer format may have fields this version does not know.
+    if (!fields.has("schemaVersion")) invalid(path, [missing("/schemaVersion")]);
+    const version = fields.get("schemaVersion").value;
+    if (!(isScalar(version) && version.value === VIEW_FILE_SCHEMA_VERSION && /^\+?[0-9]+$/.test(String(version.source)))) {
+        throw unsupported(path, describeScalar(version), extensionVersion);
+    }
+
+    // Unknown fields at every level, one diagnostic each.
+    const unknown = [];
+    const collectUnknown = (map, allowed, base) => {
+        for (const [key, entry] of map) {
+            if (!allowed.includes(key)) unknown.push(diagnostic({
+                code: "VIEW_FILE_UNKNOWN_FIELD", severity: "error",
+                message: `Unknown field "${quote(key)}". A view file may contain only ${allowed.join(", ")} here.`,
+                pointer: `${base}/${pointerToken(key)}`, ...position(entry.key),
+            }));
+        }
+    };
+    collectUnknown(fields, TOP_LEVEL, "");
+    const nested = {};
+    for (const [name, allowed] of [["diagram", DIAGRAM_KEYS], ["view", VIEW_KEYS], ["generator", GENERATOR_KEYS]]) {
+        const node = fields.get(name)?.value;
+        if (isMap(node)) {
+            nested[name] = mapEntries(node);
+            collectUnknown(nested[name], allowed, `/${name}`);
+        }
+    }
+    if (unknown.length) invalid(path, unknown);
+    if (!fields.has("view")) invalid(path, [missing("/view")]);
+
+    const problems = [];
+    const bad = (pointer, message, node) => problems.push(diagnostic({
+        code: "VIEW_FILE_FIELD_INVALID", severity: "error", message, pointer, ...position(node),
+    }));
+
+    // diagram: the pair that owns the file.
+    let diagram = null;
+    if (fields.has("diagram")) {
+        const node = fields.get("diagram").value;
+        if (!isMap(node)) {
+            bad("/diagram", "diagram must be a mapping with release and profile.", node);
+        } else {
+            const d = {};
+            for (const key of DIAGRAM_KEYS) {
+                const value = nested.diagram.get(key)?.value;
+                if (!nested.diagram.has(key)) problems.push(missing(`/diagram/${key}`));
+                else if (!isScalar(value) || typeof value.value !== "string" || !NAME.test(value.value)) {
+                    bad(`/diagram/${key}`, `diagram.${key} must match ^[a-z][a-z0-9-]{0,39}$.`, value);
+                } else d[key] = value.value;
+            }
+            if (d.release && d.profile) diagram = { release: d.release, profile: d.profile };
+        }
+    }
+    if (diagram && owner && (diagram.release !== owner.release || diagram.profile !== owner.profile)) {
+        throw ownerMismatch(path, diagram, owner);
+    }
+
+    // view: missing settings take the default.
+    const view = { ...DEFAULT_VIEW, hiddenKinds: [] };
+    const viewNode = fields.get("view").value;
+    if (!isMap(viewNode)) {
+        bad("/view", "view must be a mapping; use {} for the default view.", viewNode);
+    } else {
+        const v = nested.view;
+        const choice = (key, allowed) => {
+            if (!v.has(key)) return;
+            const node = v.get(key).value;
+            if (isScalar(node) && allowed.includes(node.value)) view[key] = node.value;
+            else bad(`/view/${key}`, `${key} must be ${allowed.map((a) => `"${a}"`).join(" or ")}, not ${describeScalar(node)}.`, node);
+        };
+        choice("groupBy", ["namespace", "none"]);
+        choice("direction", ["TB", "LR"]);
+        if (v.has("hiddenKinds")) {
+            const node = v.get("hiddenKinds").value;
+            if (!isSeq(node)) {
+                bad("/view/hiddenKinds", "hiddenKinds must be a list of Kubernetes kind names, for example [Secret, ConfigMap].", node);
+            } else if (node.items.length > VIEW_LIMITS.maxHiddenKinds) {
+                bad("/view/hiddenKinds", `hiddenKinds lists ${node.items.length} kinds; the limit is ${VIEW_LIMITS.maxHiddenKinds}.`, node);
+            } else {
+                node.items.forEach((item, i) => {
+                    if (isScalar(item) && typeof item.value === "string" && KIND.test(item.value)) view.hiddenKinds.push(item.value);
+                    else if (isScalar(item) && typeof item.value !== "string" && KIND.test(String(item.source))) {
+                        bad(`/view/hiddenKinds/${i}`, `YAML reads ${quote(item.source)} as ${item.value === null ? "null" : typeof item.value}, not a kind name; quote it: "${quote(item.source)}".`, item);
+                    } else {
+                        bad(`/view/hiddenKinds/${i}`, `${describeScalar(item)} is not a Kubernetes kind name (a letter, then letters and digits, at most 63).`, item);
+                    }
+                });
+            }
+        }
+    }
+
+    // generator: recorded for people, never applied.
+    let generator = null;
+    if (fields.has("generator")) {
+        const node = fields.get("generator").value;
+        if (!isMap(node)) {
+            bad("/generator", "generator must be a mapping of extension, viz and graphviz versions.", node);
+        } else {
+            generator = {};
+            for (const [key, entry] of nested.generator) {
+                const value = entry.value;
+                if (isScalar(value) && typeof value.value === "string" && GENERATOR_VALUE.test(value.value)) generator[key] = value.value;
+                else bad(`/generator/${key}`, `generator.${key} must be a quoted version such as "1.1.0" (letters, digits and . _ + -).`, value);
+            }
+        }
+    }
+
+    if (problems.length) invalid(path, problems);
+    const { view: normalized, error } = normalizeView(view);
+    if (error) invalid(path, [diagnostic({ code: "VIEW_FILE_FIELD_INVALID", severity: "error", message: error, pointer: "/view" })]);
+    return { view: normalized, diagram, generator };
+}
+
+/**
+ * What an existing file says about ownership, read before it is overwritten.
+ * Best effort: anything that cannot be read this way is replaceable content.
+ * @returns {{ schemaVersion: unknown, diagram: {release: string, profile: string}|null }}
+ */
+export function peekViewFile(bytes) {
+    try {
+        const fields = mapEntries(parseSyntax(bytes, "").root);
+        const version = fields.get("schemaVersion")?.value;
+        const d = fields.get("diagram")?.value;
+        let diagram = null;
+        if (isMap(d)) {
+            const m = mapEntries(d);
+            const release = m.get("release")?.value?.value;
+            const profile = m.get("profile")?.value?.value;
+            if (typeof release === "string" && typeof profile === "string") diagram = { release, profile };
+        }
+        return { schemaVersion: isScalar(version) ? version.value : undefined, diagram };
+    } catch {
+        return { schemaVersion: undefined, diagram: null };
+    }
+}
+
+/**
+ * Refuses to overwrite a file from a newer format or owned by another pair.
+ * @throws {CodedError} VIEW_FILE_SCHEMA_UNSUPPORTED or VIEW_FILE_OWNER_MISMATCH
+ */
+export function assertOverwritable(bytes, { path, owner, extensionVersion = null }) {
+    const { schemaVersion, diagram } = peekViewFile(bytes);
+    if (typeof schemaVersion === "number" && schemaVersion > VIEW_FILE_SCHEMA_VERSION) {
+        throw unsupported(path, String(schemaVersion), extensionVersion, true);
+    }
+    if (diagram && (diagram.release !== owner.release || diagram.profile !== owner.profile)) {
+        throw ownerMismatch(path, diagram, owner, true);
+    }
+}
+
+/**
+ * Compares the recorded generator with the running versions. A key counts only
+ * when the file records it and the running version is known.
+ * @returns {{ matches: true|false|null, differs: {key: string, recorded: string, running: string}[] }}
+ */
+export function compareGenerator(recorded, running = {}) {
+    const compared = GENERATOR_KEYS.filter((k) => recorded && typeof recorded[k] === "string" && typeof running[k] === "string" && running[k]);
+    if (!compared.length) return { matches: null, differs: [] };
+    const differs = compared.filter((k) => recorded[k] !== running[k]).map((k) => ({ key: k, recorded: recorded[k], running: running[k] }));
+    return { matches: differs.length === 0, differs };
+}
+
+/** The informational diagnostic for a generator that differs from the running versions. */
+export function generatorDiffersDiagnostic(path, differs) {
+    const what = differs.map((d) => `${GENERATOR_LABEL[d.key]} ${quote(d.recorded)} (running ${quote(d.running)})`).join(", ");
+    return diagnostic({
+        code: "VIEW_FILE_GENERATOR_DIFFERS", severity: "info",
+        message: `${path} was saved with ${what}. The view is applied; the layout may differ from the image published then.`,
+        pointer: "/generator",
+    });
+}
+
+// --- Helpers -------------------------------------------------------------------------
+
+function parseSyntax(bytes, path) {
+    const syntax = (message, at = {}) => invalid(path, [diagnostic({ code: "VIEW_FILE_SYNTAX", severity: "error", message, ...at })]);
+    let text;
+    try {
+        // A leading UTF-8 byte-order mark is accepted and dropped.
+        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+        const utf16 = bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
+        syntax(utf16 ? "The file is UTF-16; a view file must be UTF-8." : "The file is not valid UTF-8.");
+    }
+    const lines = new LineCounter();
+    const composer = new Composer({ version: "1.2", schema: "core", uniqueKeys: true, strict: true, prettyErrors: false });
+    const docs = [...composer.compose(new Parser(lines.addNewLine).parse(text), true)];
+    const at = (offset) => {
+        if (!Number.isInteger(offset)) return {};
+        const p = lines.linePos(offset);
+        return { line: p.line, column: p.col };
+    };
+    if (docs.length > 1) syntax("The file has more than one YAML document; a view file has exactly one.", at(docs[1].range?.[0]));
+    const doc = docs[0];
+    if (doc?.errors.length) {
+        const e = doc.errors[0];
+        const message = e.code === "DUPLICATE_KEY" ? "A mapping repeats the same key." : "The YAML is not valid here.";
+        syntax(message, at(Array.isArray(e.pos) ? e.pos[0] : undefined));
+    }
+    const root = doc?.contents ?? null;
+    if (!isMap(root)) syntax("The file must be one YAML mapping with schemaVersion and view.", at(root?.range?.[0]));
+    // Anchors, aliases and tags are not part of the format.
+    const walk = (node) => {
+        if (!node) return;
+        if (isAlias(node)) syntax("Aliases (*name) are not allowed in a view file.", at(node.range?.[0]));
+        if (node.anchor) syntax("Anchors (&name) are not allowed in a view file.", at(node.range?.[0]));
+        if (node.tag) syntax("Tags (!name) are not allowed in a view file.", at(node.range?.[0]));
+        if (isMap(node)) {
+            for (const pair of node.items) {
+                if (!isScalar(pair.key)) syntax("Every key must be a plain name.", at(pair.key?.range?.[0]));
+                walk(pair.key);
+                walk(pair.value);
+            }
+        } else if (isSeq(node)) {
+            for (const item of node.items) walk(item);
+        }
+    };
+    walk(root);
+    return { root, at };
+}
+
+/** Key name -> { key, value } for a mapping node. Keys are compared as strings. */
+function mapEntries(node) {
+    const out = new Map();
+    for (const pair of node.items) out.set(String(pair.key.value), { key: pair.key, value: pair.value });
+    return out;
+}
+
+function describeScalar(node) {
+    if (node === null || node === undefined) return "empty";
+    if (isMap(node)) return "a mapping";
+    if (isSeq(node)) return "a list";
+    if (!isScalar(node)) return "not a value";
+    return typeof node.value === "string" ? `"${quote(node.value)}"` : quote(node.source ?? String(node.value));
+}
+
+const missing = (pointer) => diagnostic({
+    code: "VIEW_FILE_MISSING_FIELD", severity: "error", message: `The required field ${pointer.slice(1).replace(/\//g, ".")} is missing.`, pointer,
+});
+
+function invalid(path, diagnostics) {
+    const first = diagnostics[0];
+    throw new CodedError("VIEW_FILE_INVALID", `${path} is not a valid view file: ${first.message}${first.pointer ? ` (${first.pointer})` : ""}`, {
+        hint: "Correct the file and submit again. To start again from the default view instead, delete or rename the file yourself.",
+        diagnostics,
+    });
+}
+
+function unsupported(path, value, extensionVersion, onWrite = false) {
+    return new CodedError("VIEW_FILE_SCHEMA_UNSUPPORTED",
+        `${path} has schemaVersion ${quote(value)}; this extension (${extensionVersion ?? "unknown version"}) reads view files with schemaVersion 1.`
+        + (onWrite ? " It was left as it is." : ""), {
+            hint: "Update the extension. Or, to start again from the default view, delete or rename that file yourself and submit again.",
+        });
+}
+
+function ownerMismatch(path, diagram, owner, onWrite = false) {
+    return new CodedError("VIEW_FILE_OWNER_MISMATCH",
+        `${path} belongs to release ${quote(diagram.release)}, profile ${quote(diagram.profile)}, not release ${owner.release}, profile ${owner.profile}. `
+        + "The two names produce the same file name." + (onWrite ? " It was left as it is." : ""), {
+            hint: "Rename one release or profile so the file names differ.",
+        });
+}

@@ -1,4 +1,4 @@
-// Manifest parsing: verified manifest bytes in, sanitized resources out.
+// Manifest parsing: manifest bytes in, sanitized resources out.
 // Runs inside parse-worker.mjs, so the raw YAML text and objects exist only in
 // the worker and are released when the job returns.
 //
@@ -54,7 +54,7 @@ function templateOf(doc) {
 }
 
 /**
- * @param {Uint8Array} bytes  verified manifest bytes
+ * @param {Uint8Array} bytes  manifest bytes
  * @param {{ defaultNamespace: string, maxDocuments?: number, maxAliasCount?: number, maxResources?: number }} options
  * @returns {{ resources: object[], diagnostics: object[], documents: number }}
  * @throws {ParseFailure} with code YAML_PARSE_FAILED, LIMIT_EXCEEDED or DUPLICATE_OBJECT

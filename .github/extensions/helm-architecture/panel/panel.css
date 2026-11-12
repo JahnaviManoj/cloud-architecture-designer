@@ -160,3 +160,11 @@ code { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, mon
 .changes .change-changed::marker { content: "~  "; }
 .changes ul { list-style: none; padding-left: 12px; color: var(--muted); }
 button:disabled { opacity: 0.55; cursor: default; }
+
+/* Saved view file. */
+/* Whole-pixel heights, so the sections below keep their exact pixel positions. */
+#view-file-heading { line-height: 22px; }
+#view-file-section .facts { grid-template-columns: 1fr; margin-bottom: 8px; }
+#view-file-unsaved { margin: 0 0 8px; padding: 4px 8px; border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+#view-file-section p.small { margin: 0; }
+#view-file-message:empty { display: none; }

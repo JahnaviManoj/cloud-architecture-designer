@@ -1,0 +1,11 @@
+# Helm Architecture saved view. Applied when this release and profile is submitted; written by publish_diagram and save_view.
+schemaVersion: 1
+diagram:
+  release: checkout
+  profile: prod
+view:
+  groupBy: namespace
+  direction: LR
+  hiddenKinds:
+    - ConfigMap
+    - Secret

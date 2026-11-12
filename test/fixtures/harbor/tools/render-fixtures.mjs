@@ -5,10 +5,9 @@
 // Usage: node <fixture-folder>/tools/render-fixtures.mjs <path-to-harbor-helm-checkout> [profile...]
 //
 // This plays the *agent* side of the workflow in Helm-Canvas-Specification-v2.md:
-// render -> write manifest -> hash exact bytes -> write contract last (atomic rename).
+// render -> write manifest -> write contract last (atomic rename).
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,7 +48,7 @@ for (const [profile, values] of Object.entries(PROFILES)) {
   // execFileSync throws on non-zero exit, so partial output is never written.
   const manifest = execFileSync("helm", args, { maxBuffer: 64 * 1024 * 1024, timeout: 30_000 });
   // A chart checked out with git core.autocrlf=true (the Windows default) leaks CRLF
-  // into the render, so digests would depend on the machine. Refuse that.
+  // into the render, so the bytes would depend on the machine. Refuse that.
   if (manifest.includes(0x0d)) {
     console.error(`${profile}: rendered output contains CR bytes. Re-clone the chart with:\n` +
       "  git clone --config core.autocrlf=false https://github.com/goharbor/harbor-helm");
@@ -62,7 +61,6 @@ for (const [profile, values] of Object.entries(PROFILES)) {
   const contract = {
     schemaVersion: 1,
     manifestPath: "manifests.yaml",
-    manifestSha256: createHash("sha256").update(readFileSync(join(outDir, "manifests.yaml"))).digest("hex"),
     provenance: {
       producer: "helm",
       producerVersion: helmVersion,
@@ -79,5 +77,5 @@ for (const [profile, values] of Object.entries(PROFILES)) {
   const tmpContract = join(outDir, "contract.json.tmp");
   writeFileSync(tmpContract, JSON.stringify(contract, null, 2) + "\n");
   renameSync(tmpContract, join(outDir, "contract.json"));
-  console.log(`${profile}: ${manifest.length} bytes, sha256 ${contract.manifestSha256.slice(0, 12)}…`);
+  console.log(`${profile}: ${manifest.length} bytes`);
 }

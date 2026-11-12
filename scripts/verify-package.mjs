@@ -12,9 +12,10 @@
 //   npm run package:workspace -- <empty or new folder>
 //       Unpacks the package into <folder> and sets it up as a fresh repository
 //       for the VS Code exit test: the checkout chart (charts/, values/,
-//       variants/), docs/architecture.md with a marker pair, the agent
-//       instructions in .github/copilot-instructions.md, .gitignore and
-//       .gitattributes. Nothing is rendered or submitted.
+//       variants/), docs/architecture.md with a marker pair, .gitignore and
+//       .gitattributes. It writes no .github/copilot-instructions.md: the agent
+//       workflow ships in the extension's AGENT-INSTRUCTIONS.md. Nothing is
+//       rendered or submitted.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -92,20 +93,14 @@ if (wsIndex >= 0) {
     for (const dir of ["charts", "values", "variants"]) cpSync(join(fixtures, "source", dir), join(target, dir), { recursive: true });
     mkdirSync(join(target, "docs"), { recursive: true });
     writeFileSync(join(target, "docs", "architecture.md"), DOCS_TEMPLATE);
-    const agent = readFileSync(join(EXT, "AGENT-INSTRUCTIONS.md"), "utf8")
-        .replace(/^<!-- Copy this file's contents.*-->\n/, "")
-        .replace(/<!-- Fill in one entry per chart[\s\S]*?-->\n/,
-            "- checkout: chart `charts/checkout`, release `checkout`, namespace `shop`, run from the repository root; "
-            + "profiles: staging = `values/common.yaml`, `values/staging.yaml`; prod = `values/common.yaml`, `values/prod.yaml`. "
-            + "The broken-selector case adds `variants/broken-selector.yaml` after the prod values.\n");
-    writeFileSync(join(target, ".github", "copilot-instructions.md"), agent);
     writeFileSync(join(target, ".gitignore"), ".cache/\n");
     writeFileSync(join(target, ".gitattributes"), "docs/diagrams/** -text\n");
     console.log(`Clean workspace ready: ${target}`);
     console.log(`  .github/extensions/helm-architecture/  from dist/${base}.zip (${entries.length} files, SHA-256 ${recorded.slice(0, 12)}…)`);
     console.log("  charts/, values/, variants/           the checkout chart");
     console.log("  docs/architecture.md                  with the checkout-prod marker pair");
-    console.log("  .github/copilot-instructions.md       from AGENT-INSTRUCTIONS.md, with the checkout chart filled in");
+    console.log("  .gitignore, .gitattributes            .cache/ ignored, docs/diagrams/ byte-exact");
+    console.log("  no .github/copilot-instructions.md    the agent workflow ships in the extension's AGENT-INSTRUCTIONS.md");
     process.exit(0);
 }
 

@@ -1,7 +1,6 @@
 {
   "schemaVersion": 1,
   "manifestPath": "manifests.yaml",
-  "manifestSha256": "69d9930aff740439ccaa375266e0dcd0652b6683d648e0e57cd68ebc9e08afd4",
   "provenance": {
     "producer": "other",
     "release": "graph",

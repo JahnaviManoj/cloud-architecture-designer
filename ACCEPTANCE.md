@@ -456,3 +456,141 @@ Run 1–5 in PowerShell at the repository root.
 | Date | Steps passed | Notes |
 | --- | --- | --- |
 | 2026-11-04 | 1–12 | All passed, as you reported. CI was green on every job, and after the Linux screenshots were committed, `visual` compared them with no warning. The clean install was in a folder you chose, opened in VS Code 1.145.0 with Node.js 24.22.1 and `@github/copilot-sdk` 1.0.27 (see Versions). |
+
+## Specification v3
+
+Entries above are the record of release 1.0.0 and are not rewritten. This section records stages 6 to 9 of `Helm-Canvas-Specification-v3.md`.
+
+## Stage 6: Contract without a digest
+
+The contract has three top-level fields (`schemaVersion`, `manifestPath`, `provenance`); `schemaVersion` stays `1`. The extension no longer hashes the manifest, and `manifestSha256` is gone from the snapshot, every response, the diagnostics report, both sides of `compare_snapshots`, the panel's Snapshot section and the diagram subtitle. A contract that still carries `manifestSha256` is rejected like any unknown field (`CONTRACT_INVALID`, `CONTRACT_UNKNOWN_FIELD` at `/manifestSha256`). The fixture contracts lost one line each; no `manifests.yaml` changed. `variants/digest-mismatch` and Harbor's `variants/digest-mismatch` are deleted.
+
+### Automated results (2026-11-11)
+
+| Check | Result |
+| --- | --- |
+| `npm test` | 166 tests, 165 pass, 0 fail, 1 skipped (same skip as before the change) |
+| `npm run test:visual` | 40 passed |
+| `npm run package`, `npm run package:verify` | Built; 27 passed, 0 failed |
+| `npm run test:no-helm`, `npm run proof:offline` | Passed |
+| `npm run ingest -- test/fixtures/rendered/prod/contract.json` | 5 nodes, 3 edges; no `manifestSha256` in the output |
+| `npm run fixtures:check` (Helm v4.3.1+gc0d08d0) | All 10 cases match |
+| Published `docs/diagrams/checkout-prod.svg` | SHA-256 `384cd6088cf963fef19e560a42a3cecd0d723478a058658c860d54d929da1480`, equal to `test/reference/prod.svg`. Release 1.0.0's was `69f7b52d…6cfa10`. |
+
+### Differences from the plan
+
+- **The diagram is 6 pt narrower, not only relabelled.** The old subtitle (`helm v4.3.1+gc0d08d0 · manifest 33ca12bcbfd6`) was the widest title line, so it set the image width. Without it the SVG is 250 pt wide instead of 256 pt, and every shape moves about 2.7 pt left. Nodes, edges, labels, the legend and the layout rules are unchanged. So the text diff shows the subtitle line, the ID prefix (`hc-dbc91e45-` → `hc-b6f373af-`) and these coordinates.
+- **Eight section screenshots changed as well as the twelve diagram ones.** The Publish section shows the published image's SHA-256, which changes with the image (4 files). The Compare section shows `COMPARED_FIELDS_NOTE`, which no longer says "digests" (4 files). Each was checked with Playwright's diff image: only that text changed.
+- **Windows screenshots updated: 14** (6 diagram, 4 Publish, 4 Compare). The matching 14 Linux screenshots must come from the `ci` workflow run with **update-screenshots** ticked.
+
+### Visual review (mine, 2026-11-11)
+
+`prod-standalone` and `panel-420-light` / `panel-420-dark` in Chromium and WebKit: the subtitle reads `helm v4.3.1+gc0d08d0`, with 5 resources and 3 relationships, the same icons and labels, and nothing clipped.
+
+## Stage 7: One instruction file
+
+`.github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md` is the only copy of the agent workflow. `.github/copilot-instructions.md` is deleted from this repository. Its test-chart lines (release, chart path, namespace, values files, where the broken-selector fix lives) moved to `test/fixtures/README.md`, and the line quoting the prod manifest's SHA-256 was dropped. `AGENT-INSTRUCTIONS.md` lost its "copy this file" comment and its "Charts in this repository" placeholder, and gained "Finding the chart". The canvas description and the `submit_manifests` description end with `Full workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md.` `INSTALL.md` no longer has a copy step and says that an existing `.github/copilot-instructions.md` is left alone. `npm run package:workspace` no longer writes one.
+
+### Automated results (2026-11-11)
+
+| Check | Result |
+| --- | --- |
+| `npm test` | 170 tests, 169 pass, 0 fail, 1 skipped (same skip as before); adds C2-1 to C2-4 |
+| `npm run test:visual` | 40 passed; no screenshot changed |
+| `npm run package`, `npm run package:verify` | Built (311 files); 27 passed, 0 failed |
+| `npm run test:no-helm`, `npm run proof:offline` | Passed |
+| Description lengths (C2-5) | canvas 399, `submit_manifests` 1535, `inspect_graph` 1086, `set_view` 814, `compare_snapshots` 860, `publish_diagram` 943 characters; all under 2000 |
+| Clean workspace (C2-6) | `npm run package:workspace -- <folder>`: `.github/` contains only `extensions/`; no `copilot-instructions.md` |
+
+### Differences from the plan
+
+- "Finding the chart" sits before "Render and submit a chart" rather than at the end where the placeholder was, so the agent reads it before rendering.
+
+### Host exit test (2026-11-11)
+
+Passed, as reported by the user. In a clean workspace from `npm run package:workspace`, with an added `.github/copilot-instructions.md` holding one unrelated sentence, Copilot rendered and submitted the checkout chart with prod values from the request *Render the checkout chart with prod values and submit it to the Helm Architecture canvas*. The fallback line in `INSTALL.md` was not needed.
+
+## Stage 8: Saved view files
+
+The view (grouping, direction, hidden kinds) is kept in `docs/diagrams/<release>-<profile>.view.yaml`. New module `lib/view-file.mjs` parses, validates and serializes it (no file access). `submit_manifests` loads it when the submitted release and profile is not the one already shown, before the first layout, and returns `view`, `hiddenKindCount`, `viewSource` and, for a loaded file, `viewPath`, `generatorMatches`, `unmatchedHiddenKinds` and `unmatchedHiddenKindCount`. An invalid file fails the submission. `publish_diagram` writes the view file after the image, under one lock per release and profile, and returns `viewPath` and `viewFileStatus`. The new action `save_view` and the panel's **Save view** button write the view file alone. `set_view` never writes it. The panel has a new "Saved view" section, and `state.json` has `viewFile`. `docs/diagrams/checkout-prod.view.yaml` was written by publishing prod with the default view; the published SVG stayed byte-identical (`384cd608…`).
+
+### Automated results (2026-11-11)
+
+| Check | Result |
+| --- | --- |
+| `npm test` | 198 tests, 197 pass, 0 fail, 1 skipped (same skip as before); `test/view-file.test.mjs` adds 28 tests (C3-1 to C3-25, C3-30 to C3-32) |
+| `npm run test:visual` | 48 passed: the 40 existing tests unchanged, plus 8 in `view-file.spec.mjs` (C3-27, C3-28) |
+| Screenshots | 4 new Windows files (`panel-420-{light,dark}-view-file-section-{chromium,webkit}-win32`). No existing screenshot changed. |
+| `npm run package`, `npm run package:verify` | Built (312 files); 29 passed, 0 failed, including six actions and publish → close → reopen → submit bringing the view back (C3-29) |
+| `npm run test:no-helm`, `npm run proof:offline` | Passed |
+| Description lengths | canvas 439, `submit_manifests` 1769, `publish_diagram` 1086, `save_view` 733 characters; all under 2000 |
+
+### Differences from the plan
+
+- **One existing test changed order.** In `test/stage4.test.mjs`, "publish does not write through a link that leaves docs/diagrams/" created the link before submitting. Under v3 a `docs/diagrams` link that leaves the workspace fails the submission itself (C3-22), so the link is now made after the submission. The test still checks that publishing refuses to write through it and leaves the outside folder empty.
+- **The new section's heading has a fixed 22 px line height.** At the default 1.5 line height its 15 px heading is 22.5 px tall. That half pixel moved every section below it and changed the anti-aliasing of 8 existing section screenshots (Outline, Publish). With a whole-pixel height those screenshots match byte for byte, as the regression guard requires.
+- **`serializeViewFile` takes `{release, profile, view, generator}`**, not `(view, generator)`, because the `diagram` block is always written and needs the release and profile.
+- **The version is still 1.0.0**, so `generator.extension` in `checkout-prod.view.yaml` reads `"1.0.0"`. Stage 9 bumps the version and republishes that file.
+- Two Stage 6 leftovers fixed: `README.md` and `test/fixtures/README.md` said 17 Harbor variants; there are 16.
+
+### Visual review (mine, 2026-11-11)
+
+`panel-420-light` and `panel-420-dark` for `#view-file-section`, in Chromium and WebKit: the file path, "Loaded from this file at revision 1.", the unsaved note, the Save view button and the publishing hint, with nothing clipped and no horizontal scroll.
+
+### Host exit test (2026-11-11)
+
+Passed, as reported by the user. In a clean workspace from `npm run package:workspace`, Copilot showed checkout prod, hid Secrets and ConfigMaps, laid it out left to right and published; `docs/diagrams/checkout-prod.svg` and `checkout-prod.view.yaml` were written. After the canvas was closed and a second Secret added to the chart, a new canvas asked only *Show me the checkout chart with prod values.* showed the diagram left to right with no Secrets or ConfigMaps on first display, without a `set_view` call, and the view file was unchanged.
+
+## Stage 9: Regression and release
+
+Version 1.1.0: `package.json` and both `package-lock.json` entries, the release line in `extension.mjs` and `README.md`. `docs/diagrams/checkout-prod.view.yaml` was republished (`npm run ingest -- test/fixtures/rendered/prod/contract.json --publish`): only `generator.extension` changed, from `"1.0.0"` to `"1.1.0"`, and the SVG stayed byte-identical.
+
+### Regression guard (2026-11-11)
+
+| Check | How | Result |
+| --- | --- | --- |
+| Diagram | `sha256sum docs/diagrams/checkout-prod.svg test/reference/prod.svg` after republishing with 1.1.0 | Both `384cd6088cf963fef19e560a42a3cecd0d723478a058658c860d54d929da1480`, the stage 6 value. The extension version is not in the SVG, so the bump changed no byte. |
+| Existing screenshots | `git diff --name-status` of `test/visual/screenshots/` from release 1.0.0 (`350d599`) and from stage 6 (`d76e083`) to stage 8 (`ac69e49`) | Since 1.0.0: 14 modified, all in stage 6 (6 diagram, 4 Publish, 4 Compare; see stage 6) and 4 added, all `view-file-section` in stage 8. Since stage 6: only the 4 additions. The other 12 Windows section screenshots are untouched. |
+| Existing tests | `git diff 0ffcda5 ac69e49` of `test/*.mjs` (the commit before stage 6 to stage 8) | Every change to an existing test is a removed digest assertion or contract field, the action count, an instruction-file assertion, a publish test's `docs/diagrams/` listing, or a new assertion named in the specification. The one exception is the stage 8 `stage4` ordering change recorded there. |
+| Response ceilings | `stage1`, `stage3`, `harbor` and `view-file` (C3-24) tests | Submit, `save_view` and error responses under 4 KiB, including `max-hidden-kinds` (50 kinds of 63 characters); detail responses under 16 KiB. Passed. |
+| Unit tests | `npm test` | 199 tests, 198 pass, 0 fail, 1 skipped (same skip as before); 198 before the panel fix below |
+| Without Helm | `npm run test:no-helm`, `npm run proof:offline` | 199 of 199; offline proof passed |
+| Fixtures | `npm run fixtures:check` (Helm v4.3.1+gc0d08d0) | All 10 cases match |
+| Browsers | `npm run test:visual` | 48 passed (24 each in Chromium and WebKit); no screenshot changed. Three full runs after the panel fix below: all passed. |
+| Secret sentinel | `stage1`–`stage4`, `harbor`, `view-file` (C3-24), `reliability.spec.mjs`, `package:verify` | Absent from every response, state, SVG, report, log and view file. Passed. |
+| Package | `npm run package` twice | `dist/helm-architecture-1.1.0.zip`: 2,310,903 bytes, 312 files, 6,084,073 bytes unpacked. SHA-256 `5d9546031093a95144bf4ff81f2911e9777b3e34e617a4af2ab6d5c44796afc3` both times, after the panel fix (before it: `f66041ac…a853`). |
+| Clean install | `npm run package:verify` (PATH empty, network blocked) | 29 passed, 0 failed; the file list says `"version": "1.1.0"` |
+
+### Panel fix: an action's result waited for the next poll
+
+The first full `npm run test:visual` run after the version bump had one failure: `[webkit] view-file.spec.mjs` "the saved view is shown on first load; saving and publishing update the status". It passed in the next 5 full runs and 24 runs on its own, and its trace was lost. The CI run after the Linux screenshots were committed then failed "Compare and Publish at 420 px (dark)" in both browsers: the Compare section was 268 px tall instead of 539 px, because the comparison list was missing although "3 changes." was shown.
+
+Cause: since `0ffcda5` (before v3), `refresh()` in `panel/panel.js` dropped every answer whose poll loop was not the current one, to ignore a late answer after Reconnect. `act()` refreshes with no loop, so the state after a panel action was dropped as well, and the result (a comparison, a published or saved view status) appeared only on the next 700 ms poll. A screenshot taken right after the action's message could miss it.
+
+Fix: `refresh()` drops only answers from a replaced poll loop; the refresh after a panel action is drawn at once. New test in `review-fixes.test.mjs`, "an action's result is drawn at once, without waiting for the next poll", fails without the fix. The Reconnect tests still pass. After the fix: 199 unit tests (198 pass, 1 skipped), 199 of 199 without Helm, the offline proof, 3 full visual runs of 48 passed (1.0–1.2 min each, from 1.8 min), no screenshot changed, and `package:verify` 29 of 29. `panel.js` ships in the package, so the archive SHA-256 changed (below).
+
+### Release 1.1.0
+
+| Item | Value |
+| --- | --- |
+| Archive | `dist/helm-architecture-1.1.0.zip`: 2,310,903 bytes, 312 files, 6,084,073 bytes unpacked |
+| Archive SHA-256 (Windows build, this checkout) | `5d9546031093a95144bf4ff81f2911e9777b3e34e617a4af2ab6d5c44796afc3`. Two builds gave the same bytes. |
+| File list | `dist/helm-architecture-1.1.0.files.json` (a SHA-256 per file) |
+| Published prod SVG | `384cd6088cf963fef19e560a42a3cecd0d723478a058658c860d54d929da1480` (1.0.0: `69f7b52d…6cfa10`) |
+| Bundled dependencies | Unchanged: `@viz-js/viz` 3.31.0 (MIT), `yaml` 2.9.1 (ISC) |
+
+### Linux screenshots
+
+Done (2026-11-11), from the `ci` run with **update-screenshots** (the `linux-screenshots` artifact, 30 files). Each was compared byte for byte with the committed file:
+
+- 14 differ: exactly the 14 that stage 6 changed on Windows (`prod-standalone`, `panel-420-{light,dark}`, and the Publish and Compare sections, each in Chromium and WebKit).
+- 4 are new: `panel-420-{light,dark}-view-file-section-{chromium,webkit}-linux.png`.
+- The other 12 are byte-identical to the committed 1.0.0 references.
+
+Reviewed by me: the diagram subtitle reads `helm v4.3.1+gc0d08d0` with 5 resources and 3 relationships; the Publish section shows SHA-256 `384cd608…`; the Compare note no longer mentions digests; the Saved view section shows the path, "Loaded from this file at revision 1.", the unsaved note, the Save view button and the publishing hint in light and dark, with nothing clipped.
+
+### Host exit test (2026-11-11)
+
+Passed, as reported by the user: the v2 stage 5 exit test on the 1.1.0 package in a clean folder from `npm run package:workspace`. The canvas opened at Version 1.1.0; Copilot rendered and submitted checkout prod, explained the Service → Deployment link, hid Secrets and laid the diagram out left to right, and published. After the canvas was closed, a new canvas showed checkout prod with the published view (left to right, no Secrets) on first display. This ran on the build before the panel fix (`f66041ac…`); the fix changes only when the panel redraws after its own buttons, none of which the exit test used.
+
+**Status: stages 6 to 9 of `Helm-Canvas-Specification-v3.md` passed. Release 1.1.0 is ready.**

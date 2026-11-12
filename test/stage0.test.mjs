@@ -62,11 +62,11 @@ const svgTexts = (svg) => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((
 
 // --- Canvas declaration -----------------------------------------------------
 
-test("declares one canvas with the five production actions and no proof action", () => {
+test("declares one canvas with the six production actions and no proof action", () => {
     const c = newCanvas();
     assert.equal(c.options.id, "helm-architecture");
     assert.deepEqual(c.options.actions.map((a) => a.name),
-        ["submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram"]);
+        ["submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view"]);
     for (const a of c.options.actions) {
         assert.ok(!a.name.startsWith("canvas."), "canvas. prefix is reserved");
         assert.equal(a.inputSchema.additionalProperties, false);

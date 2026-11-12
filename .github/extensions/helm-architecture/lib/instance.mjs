@@ -10,13 +10,20 @@
 //   - only the newest submission may install results or report a failure; older ones get SUPERSEDED
 //   - view changes are serialized and need a ready state and the current revision, checked again at commit
 //   - after a failure the last good image stays, labelled with its own revision, and stays inspectable
+//
+// Saved view files (Helm-Canvas-Specification-v3.md, "Change 3"):
+//   - read only inside submit_manifests, when the submitted release and profile is not the one shown;
+//     an invalid file fails the submission
+//   - written only by publish_diagram (after the image, under one pair lock) and save_view
 
 import { createHash, randomBytes } from "node:crypto";
+import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { startInstanceServer } from "./server.mjs";
 import { panelAssetProvider } from "./panel-assets.mjs";
 import {
-    validateClearSelectionInput, validateCompareInput, validateInspectInput, validatePublishInput, validateSetViewInput,
+    validateClearSelectionInput, validateCompareInput, validateInspectInput, validatePublishInput, validateSaveViewInput,
+    validateSetViewInput,
 } from "./action-inputs.mjs";
 import { RenderJobs, assembleSvg } from "./renderer.mjs";
 import {
@@ -32,8 +39,13 @@ import {
 } from "./inspect.mjs";
 import { COMPARED_FIELDS_NOTE, compareGraphs } from "./compare.mjs";
 import {
-    defaultTarget, markdownEmbed, parseTarget, prepareDiagramDir, updateDocsSection, withPathLock, writeAtomic,
+    DIAGRAMS_DIR, defaultTarget, markdownEmbed, parseTarget, prepareDiagramDir, updateDocsSection, withPathLock, writeAtomic,
 } from "./publish.mjs";
+import { isInside, readWorkspaceFile, realWorkspaceRoot } from "./paths.mjs";
+import {
+    MAX_VIEW_FILE_BYTES, assertOverwritable, compareGenerator, generatorDiffersDiagnostic, parseViewFile, serializeViewFile,
+    viewFilePath, viewFileSegments,
+} from "./view-file.mjs";
 
 /** Panel files, read once per process when the first instance starts. */
 const defaultPanelAssets = panelAssetProvider();
@@ -47,9 +59,17 @@ const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 export const MAX_SNAPSHOTS = 10;
 
 /** Actions the panel may call through the loopback server. Submissions come from the agent only. */
-export const PANEL_ACTIONS = new Set(["inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "clear_selection"]);
+export const PANEL_ACTIONS = new Set(["inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view", "clear_selection"]);
 /** Actions registered with Copilot. */
-export const AGENT_ACTIONS = new Set(["submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram"]);
+export const AGENT_ACTIONS = new Set(["submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view"]);
+
+/** Hidden kinds listed inline in a submit response; unmatched ones listed inline. */
+const MAX_INLINE_HIDDEN_KINDS = 20;
+const MAX_INLINE_UNMATCHED_KINDS = 10;
+
+/** The saved view file state of a release and profile that has not been saved or loaded. */
+const noViewFile = (path = null, source = "default") => ({ path, source, exists: false, last: null, problem: null, baseline: null });
+const sameView = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Provenance trimmed for responses: lists and strings bounded. */
 function provenanceSummary(p) {
@@ -102,6 +122,13 @@ export class CanvasInstance {
     comparison = null;
     /** The last successful publication. */
     lastPublish = null;
+    /**
+     * Test hooks: optional async functions awaited at fixed points of a write
+     * (beforeImageWrite, beforeViewWrite). Never set outside tests.
+     */
+    hooks = {};
+    /** The saved view file of the active release and profile (state.json viewFile, plus the baseline view). */
+    #viewFile = noViewFile();
     #activatedAt = new Map(); // renderId -> revision at which it became active
     #requestSeq = 0;
     #viewQueue = Promise.resolve();
@@ -176,6 +203,7 @@ export class CanvasInstance {
                 case "set_view": return await this.setView(input);
                 case "compare_snapshots": return this.compareSnapshots(input);
                 case "publish_diagram": return await this.publishDiagram(input);
+                case "save_view": return await this.saveView(input);
                 case "clear_selection": return this.clearSelection(input);
                 default: return this.#fail("INVALID_INPUT", `Unknown action: ${safeText(name, 60)}.`);
             }
@@ -214,6 +242,7 @@ export class CanvasInstance {
                 defaultTarget: active ? defaultTarget(active.provenance) : null,
                 last: this.lastPublish,
             },
+            viewFile: this.#viewFileState(),
             workspaceRoot: this.workspaceRoot,
             reportsDirectory: this.reports.directory,
             renderer: {
@@ -287,7 +316,6 @@ export class CanvasInstance {
             renderId: snapshot.renderId,
             release: snapshot.provenance.release,
             profile: snapshot.provenance.profile,
-            manifestSha256: snapshot.manifestSha256,
             // diagnostics holds at most MAX_RETAINED_DIAGNOSTICS; diagnosticCount is the full total.
             diagnosticCount: snapshot.diagnosticTotal,
             diagnosticsRetained: snapshot.diagnostics.length,
@@ -364,10 +392,28 @@ export class CanvasInstance {
                 limits: this.limits,
                 ...(this.now ? { now: this.now } : {}),
             });
+            // The view: the saved file when this release and profile is not the one already shown,
+            // otherwise the session's. A rejected view file fails the submission (caught below).
+            const p = snapshot.provenance;
+            const shown = this.activeSnapshot?.provenance;
+            const samePair = Boolean(shown && shown.release === p.release && shown.profile === p.profile);
+            const loaded = samePair ? null : this.#readViewFile(p);
+            const view = loaded ? loaded.view : this.view;
+            const viewSource = loaded ? "file" : this.activeRenderId ? "session" : "default";
+
             // A snapshot is installed only together with its diagram.
-            const { svg, ...diagram } = await this.renderDiagram(snapshot, this.view);
+            const { svg, ...diagram } = await this.renderDiagram(snapshot, view);
             if (seq !== this.#requestSeq) return this.#fail("SUPERSEDED", "A newer submission replaced this one; it changed nothing.");
             if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+
+            // Compared after the layout, when the running Graphviz version is known.
+            const generator = loaded ? compareGenerator(loaded.generator, this.#runningVersions()) : null;
+            if (generator?.matches === false) {
+                const all = sortDiagnostics([...snapshot.diagnostics, generatorDiffersDiagnostic(viewFilePath(p), generator.differs)]);
+                snapshot.diagnostics = all.slice(0, MAX_RETAINED_DIAGNOSTICS);
+                snapshot.diagnosticTotal += 1;
+                snapshot.diagnosticsRetainedTruncated = snapshot.diagnosticTotal > snapshot.diagnostics.length;
+            }
             this.activeRenderId = snapshot.renderId;
             this.#retain(snapshot);
             this.revision++;
@@ -380,15 +426,42 @@ export class CanvasInstance {
             this.errorDiagnostics = [];
             this.errorDiagnosticTotal = 0;
             this.errorDetailsPath = null;
-            // A selection survives a refresh only if the element still exists.
-            if (this.selection && !elementDetail(snapshot, this.selection.id, new Set())) this.selection = null;
+            this.view = view;
+            // The view file state belongs to one release and profile; switching resets it.
+            if (!samePair) {
+                this.#viewFile = noViewFile(viewFilePath(p), viewSource);
+                if (loaded) {
+                    Object.assign(this.#viewFile, {
+                        exists: true, last: { action: "loaded", revision: this.revision, status: "loaded" }, baseline: view,
+                    });
+                }
+            } else {
+                this.#viewFile.source = "session";
+            }
+            // A selection survives a refresh only if the element still exists, and a loaded view that hides it clears it.
+            if (this.selection) {
+                const selected = elementDetail(snapshot, this.selection.id, new Set(view.hiddenKinds));
+                if (!selected || (loaded && !selected.visible)) this.selection = null;
+            }
             this.#changed();
 
+            const hiddenKinds = view.hiddenKinds;
+            const unmatched = hiddenKinds.filter((k) => !Object.hasOwn(snapshot.counts.byKind, k));
             const response = this.#envelope({
                 ok: true,
                 ...submissionResponseFields(snapshot),
                 hidden: diagram.hidden,
                 svgSha256: diagram.svgSha256,
+                view: { ...view, hiddenKinds: hiddenKinds.slice(0, MAX_INLINE_HIDDEN_KINDS) },
+                hiddenKindCount: hiddenKinds.length,
+                ...(hiddenKinds.length > MAX_INLINE_HIDDEN_KINDS ? { hiddenKindsTruncated: true } : {}),
+                viewSource,
+                ...(loaded ? {
+                    viewPath: viewFilePath(p),
+                    generatorMatches: generator.matches,
+                    unmatchedHiddenKinds: unmatched.slice(0, MAX_INLINE_UNMATCHED_KINDS),
+                    unmatchedHiddenKindCount: unmatched.length,
+                } : {}),
             });
             return this.#fitWithReport(response, () => this.#diagnosticsReport(snapshot), snapshot.diagnosticTotal);
         } catch (err) {
@@ -650,7 +723,7 @@ export class CanvasInstance {
         const target = this.snapshots.get(targetRenderId);
         const { changes, totals } = compareGraphs(base, target);
         const side = (s) => ({
-            renderId: s.renderId, receivedAt: s.receivedAt, manifestSha256: s.manifestSha256, provenance: provenanceSummary(s.provenance),
+            renderId: s.renderId, receivedAt: s.receivedAt, provenance: provenanceSummary(s.provenance),
         });
         const compared = { base: side(base), target: side(target) };
         this.comparison = { ...compared, identical: changes.length === 0, totals, changes, note: COMPARED_FIELDS_NOTE };
@@ -706,22 +779,46 @@ export class CanvasInstance {
         const bytes = Buffer.from(svg, "utf8");
         const svgSha256 = sha256(bytes);
 
+        // The view captured together with the image; the view file describes this one.
+        const view = this.view;
+
         const { realDir } = prepareDiagramDir(this.workspaceRoot, segments);
         const name = segments.at(-1);
-        await withPathLock(join(realDir, name), () => writeAtomic(realDir, name, bytes, {
-            beforeCommit: () => {
-                if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed; nothing was published.");
-                if (this.revision !== revision || this.svg !== svg) {
-                    throw new CodedError("STALE_REVISION", `The canvas moved past revision ${revision} while publishing; nothing was written.`);
-                }
-                if (this.#requestSeq !== generation || this.status !== "ready") {
-                    const what = this.status === "rendering" ? "is in progress" : this.status === "failed" ? "failed" : "started";
-                    throw new CodedError("NOT_READY", `A newer submission ${what} while revision ${revision} was being published; nothing was written.`, {
-                        hint: "Wait for a successful submission, then publish the revision it returns.",
-                    });
-                }
-            },
-        }));
+        const viewTarget = this.#viewFileTarget(p);
+        const stillCurrent = (what) => {
+            if (this.revision !== revision || this.svg !== svg) {
+                throw new CodedError("STALE_REVISION", `The canvas moved past revision ${revision} while publishing; ${what}`);
+            }
+            if (this.#requestSeq !== generation || this.status !== "ready") {
+                const state = this.status === "rendering" ? "is in progress" : this.status === "failed" ? "failed" : "started";
+                throw new CodedError("NOT_READY", `A newer submission ${state} while revision ${revision} was being published; ${what}`, {
+                    hint: "Wait for a successful submission, then publish the revision it returns.",
+                });
+            }
+        };
+        // The pair lock: the image and the view file of one publish land together, never
+        // interleaved with another instance's publish or save of the same release and profile.
+        let viewResult;
+        await withPathLock(viewTarget.key, async () => {
+            await this.hooks.beforeImageWrite?.();
+            await withPathLock(join(realDir, name), () => writeAtomic(realDir, name, bytes, {
+                beforeCommit: () => {
+                    if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed; nothing was published.");
+                    stillCurrent("nothing was written.");
+                },
+            }));
+            // The image is written. A view file that cannot follow is reported, never hidden.
+            try {
+                const status = await this.#writeViewFile(viewTarget, p, view, () => stillCurrent("the view file was not written."));
+                viewResult = { viewFileStatus: status };
+                this.#viewFileSaved(viewTarget.path, "published", revision, status, view);
+            } catch (err) {
+                const cancelled = err?.code === "CANCELLED";
+                const message = err instanceof CodedError ? err.message : `${viewTarget.path} could not be written.`;
+                viewResult = { viewFileStatus: cancelled ? "cancelled" : "write_failed", viewFileMessage: message };
+                this.#viewFileFailed(viewTarget.path, "published", err);
+            }
+        });
 
         const imagePath = segments.join("/");
         const markdown = markdownEmbed(segments, p);
@@ -738,7 +835,149 @@ export class CanvasInstance {
             publishedAt: new Date().toISOString(),
         };
         this.#changed();
-        return this.#envelope({ ok: true, imagePath, svgSha256, svgBytes: bytes.length, markdown, ...docs });
+        return this.#envelope({
+            ok: true, imagePath, svgSha256, svgBytes: bytes.length, markdown, ...docs, viewPath: viewTarget.path, ...viewResult,
+        });
+    }
+
+    // --- save_view and the view file ----------------------------------------------------
+
+    /**
+     * save_view: { expectedRevision }. Writes the current view to the view file of
+     * the active release and profile, without publishing. Serialized with set_view
+     * and publish_diagram; never changes the revision or the image.
+     */
+    async saveView(input) {
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        const { expectedRevision } = validateSaveViewInput(input);
+        const run = this.#viewQueue.then(() => this.#saveView(expectedRevision));
+        this.#viewQueue = run.catch(() => {});
+        return run;
+    }
+
+    async #saveView(expectedRevision) {
+        this.#requireCurrent(expectedRevision, "save the view");
+        const p = this.activeSnapshot.provenance;
+        const { view, revision } = this;
+        const generation = this.#requestSeq;
+        const target = this.#viewFileTarget(p);
+        try {
+            const status = await withPathLock(target.key, () => this.#writeViewFile(target, p, view, () => {
+                if (this.revision !== revision || this.#requestSeq !== generation || this.status !== "ready") {
+                    throw new CodedError("STALE_REVISION", `The canvas moved past revision ${revision} while the view was being saved; nothing was written.`, {
+                        hint: "Check the current revision with inspect_graph, then save again.",
+                    });
+                }
+            }));
+            this.#viewFileSaved(target.path, "saved", revision, status, view);
+            return this.#envelope({ ok: true, viewPath: target.path, viewFileStatus: status });
+        } catch (err) {
+            this.#viewFileFailed(target.path, "saved", err);
+            throw err;
+        }
+    }
+
+    /** Versions recorded as the view file's generator; null when unknown. */
+    #runningVersions() {
+        return { extension: this.version, viz: this.rendererCheck.vizVersion ?? null, graphviz: this.jobs.graphvizVersion ?? null };
+    }
+
+    /**
+     * Reads the saved view of a release and profile, or returns null when there is none.
+     * Only reads: the file is never created, changed or removed here.
+     * @throws {CodedError} PATH_OUTSIDE_WORKSPACE, FILE_READ_FAILED, LIMIT_EXCEEDED or a VIEW_FILE_ code
+     */
+    #readViewFile(p) {
+        const root = realWorkspaceRoot(this.workspaceRoot);
+        const segments = viewFileSegments(p);
+        const shown = segments.join("/");
+        let realDir;
+        try {
+            realDir = realpathSync.native(join(root, ...DIAGRAMS_DIR));
+        } catch (err) {
+            if (err?.code === "ENOENT" || err?.code === "ENOTDIR") return null; // no docs/diagrams: nothing saved yet
+            throw new CodedError("FILE_READ_FAILED", `The folder ${DIAGRAMS_DIR.join("/")} could not be read, so ${shown} was not loaded.`);
+        }
+        if (!isInside(root, realDir)) {
+            throw new CodedError("PATH_OUTSIDE_WORKSPACE", `${DIAGRAMS_DIR.join("/")} resolves outside the workspace, so ${shown} was not read.`);
+        }
+        const file = join(realDir, segments.at(-1));
+        if (!lstatSync(file, { throwIfNoEntry: false })) return null;
+        let buffer;
+        try {
+            ({ buffer } = readWorkspaceFile(root, file, { maxBytes: MAX_VIEW_FILE_BYTES, field: "The view file" }));
+        } catch (err) {
+            if (err?.code === "LIMIT_EXCEEDED") {
+                throw new CodedError("LIMIT_EXCEEDED", `${shown} is larger than the ${MAX_VIEW_FILE_BYTES}-byte limit for a view file.`);
+            }
+            throw err;
+        }
+        return parseViewFile(buffer, { path: shown, extensionVersion: this.version, owner: { release: p.release, profile: p.profile } });
+    }
+
+    /** Where the view file of a release and profile goes; creates docs/diagrams/ if needed. */
+    #viewFileTarget(p) {
+        const segments = viewFileSegments(p);
+        const { realDir } = prepareDiagramDir(this.workspaceRoot, segments);
+        const name = segments.at(-1);
+        return { path: segments.join("/"), realDir, name, key: join(realDir, name) };
+    }
+
+    /**
+     * Writes the view file for `view`, for publish_diagram and save_view. The
+     * caller holds the pair lock. A file from a newer format or owned by another
+     * release and profile is left alone; any other content is replaced.
+     * @returns {Promise<"written"|"unchanged">}
+     */
+    async #writeViewFile(target, p, view, recheck) {
+        await this.hooks.beforeViewWrite?.();
+        if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed; the view file was not written.");
+        const bytes = serializeViewFile({ release: p.release, profile: p.profile, view, generator: this.#runningVersions() });
+        const final = join(target.realDir, target.name);
+        let existing = null;
+        if (lstatSync(final, { throwIfNoEntry: false })?.isFile()) {
+            try {
+                existing = readWorkspaceFile(realWorkspaceRoot(this.workspaceRoot), final, { maxBytes: MAX_VIEW_FILE_BYTES, field: "The view file" }).buffer;
+            } catch {
+                existing = null; // unreadable or oversized: replaceable content
+            }
+        }
+        if (existing) {
+            assertOverwritable(existing, { path: target.path, owner: { release: p.release, profile: p.profile }, extensionVersion: this.version });
+            if (existing.equals(bytes)) return "unchanged";
+        }
+        await writeAtomic(target.realDir, target.name, bytes, {
+            beforeCommit: () => {
+                if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed; the view file was not written.");
+                recheck();
+            },
+        });
+        return "written";
+    }
+
+    /** Records a successful save or publish of the view file, if it still belongs to the active diagram. */
+    #viewFileSaved(path, action, revision, status, view) {
+        if (this.#viewFile.path !== path) return;
+        Object.assign(this.#viewFile, { exists: true, last: { action, revision, status }, problem: null, baseline: view });
+        this.#changed();
+    }
+
+    /** Records a failed or cancelled write. The last success and the baseline stay as they were. */
+    #viewFileFailed(path, action, err) {
+        if (this.#viewFile.path !== path || this.#disposed) return;
+        const code = err instanceof CodedError ? err.code : "WRITE_FAILED";
+        const message = err instanceof CodedError ? safeText(err.message, 300) : `${path} could not be written.`;
+        this.#viewFile.problem = { action, code, message };
+        this.#changed();
+    }
+
+    /** state.json viewFile: the documented fields only. */
+    #viewFileState() {
+        const f = this.#viewFile;
+        return {
+            path: f.path, source: f.source, exists: f.exists, last: f.last, problem: f.problem,
+            unsaved: Boolean(f.baseline) && !sameView(f.baseline, this.view),
+        };
     }
 
     /**

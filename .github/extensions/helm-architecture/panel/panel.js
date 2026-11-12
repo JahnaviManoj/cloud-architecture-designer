@@ -118,7 +118,6 @@ function renderSnapshot(s) {
         fact("Mode", p.mode),
         fact("Generated (producer clock)", p.generatedAt),
         fact("Received (this extension)", snap.receivedAt),
-        fact("Manifest SHA-256 (verified)", snap.manifestSha256),
         fact("Source revision", p.sourceRevision ?? "not supplied"),
         fact("Chart", p.chart ?? "not supplied"),
         fact("Values (in order)", p.values?.length ? p.values.join(", ") : "not supplied"),
@@ -263,6 +262,45 @@ async function changeView(changes) {
 
 $("view-group").addEventListener("change", (e) => changeView({ groupBy: e.target.value }));
 $("view-direction").addEventListener("change", (e) => changeView({ direction: e.target.value }));
+
+// --- Saved view file -------------------------------------------------------------------
+
+/** The status line: never claims more than the state says. */
+function viewFileStatus(f) {
+    const done = {
+        loaded: (n) => `Loaded from this file at revision ${n}.`,
+        saved: (n) => `Saved at revision ${n}.`,
+        published: (n) => `Saved with the published image at revision ${n}.`,
+    };
+    let text = f.last
+        ? done[f.last.action](f.last.revision)
+        : f.source === "default"
+            ? "No saved view for this diagram yet. Showing the default view."
+            : "No saved view for this diagram yet. Showing the view kept from earlier in this session.";
+    if (f.problem) text += ` The last save did not complete: ${f.problem.message}`;
+    return text;
+}
+
+function renderViewFile(s) {
+    const f = s.viewFile;
+    const show = Boolean(s.diagram && s.snapshot && f?.path);
+    $("view-file-section").hidden = !show;
+    if (!show) return;
+    $("view-file-path").textContent = f.path;
+    $("view-file-status").textContent = viewFileStatus(f);
+    $("view-file-unsaved").hidden = !f.unsaved;
+    $("view-file-save").disabled = s.status !== "ready";
+}
+
+$("view-file-save").addEventListener("click", async () => {
+    if (!current) return;
+    const message = $("view-file-message");
+    message.textContent = "Saving…";
+    const res = await act("save_view", { expectedRevision: current.revision });
+    message.textContent = res.ok
+        ? (res.viewFileStatus === "unchanged" ? "Already up to date." : "Saved.")
+        : `${res.code}: ${res.message}${res.hint ? ` ${res.hint}` : ""}`;
+});
 
 // --- Outline ---------------------------------------------------------------------------
 
@@ -602,6 +640,7 @@ function render(s) {
 
     renderDiagram(s);
     renderView(s);
+    renderViewFile(s);
     renderOutline(s);
     renderSelection(s);
     renderPublish(s);
@@ -644,7 +683,9 @@ async function refresh(loop) {
     if (stopped) return;
     try {
         const state = await fetchState();
-        if (loop !== pollLoop) return; // a Reconnect replaced this loop; its own request is newer
+        // A poll from a loop that a Reconnect replaced is stale: the new loop's request is newer.
+        // A refresh after the panel's own action (no loop) is drawn at once, not on the next poll.
+        if (loop !== undefined && loop !== pollLoop) return;
         if (state.events !== lastEvents) {
             lastEvents = state.events;
             render(state);

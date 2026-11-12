@@ -10,7 +10,8 @@ source/                     a small "repository" that the agent renders from
   variants/                 extra values files that break one thing each
 rendered/<case>/            Helm output (manifests.yaml) and its contract.json
 variants/<case>/            hand-written manifests and contracts for edge cases and rejections
-harbor/                     real-world input: the upstream Harbor chart in 5 profiles plus 17 variants
+views/<case>.view.yaml      saved view files: valid and rejected cases (test/view-file.test.mjs)
+harbor/                     real-world input: the upstream Harbor chart in 5 profiles plus 16 variants
                             (see harbor/README.md; checked by test/harbor.test.mjs)
 ```
 
@@ -32,9 +33,19 @@ helm template checkout charts/checkout --namespace shop --dry-run=client --inclu
 | `prod-broken-selector` | prod, then `variants/broken-selector.yaml` (Service selector `app=checkout-wrong`) |
 | `prod-missing-secret` | prod, then `variants/missing-secret.yaml` (no Secret object) |
 
-After Helm succeeds, the script computes the SHA-256 of the exact output bytes and writes `contract.json` last. `npm run fixtures:render` does all of this and `npm run fixtures:check` confirms the committed bytes still match a fresh render. Both need Helm; nothing else in the repository does.
+After Helm succeeds, the script writes the manifest and then `contract.json` last. `npm run fixtures:render` does all of this and `npm run fixtures:check` confirms the committed bytes still match a fresh render. Both need Helm; nothing else in the repository does.
 
 Recorded with Helm v4.3.1+gc0d08d0 on Windows (win32-x64), 2026-11-03.
+
+## Asking Copilot to render the test chart
+
+The agent workflow is in `.github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md`. In this repository, the test chart to name in a request is:
+
+- release `checkout`, chart `charts/checkout`, namespace `shop`
+- run from `test/fixtures/source`, with values `values/common.yaml` then `values/prod.yaml` (or `values/staging.yaml`)
+- write the output to the workspace-root `.cache/` directory, not inside `test/fixtures`
+
+The broken-selector case is rendered with `values/common.yaml`, `values/prod.yaml`, then `variants/broken-selector.yaml`. The fix is the selector in `variants/broken-selector.yaml`.
 
 ## The secret sentinel
 
@@ -48,6 +59,5 @@ Recorded with Helm v4.3.1+gc0d08d0 on Windows (win32-x64), 2026-11-03.
 | `malformed` | Invalid YAML after a valid document; the sentinel sits inside the broken part |
 | `duplicate` | Two Services that normalize to the same identity |
 | `graph` | Relationship rules: one Service matching a Deployment, a StatefulSet and a standalone Pod; a partial label match and a wrong-namespace match (no edges); a default backend with a port number; a missing backend Service; a resource backend; two references to one Secret merged into one edge; a PVC mount; a CronJob ConfigMap key; a hook Job; an unknown kind; Services with no and with an empty selector |
-| `digest-mismatch` | Points at the prod manifest with an all-zero digest |
 | `path-escape` | `manifestPath` climbs out of the workspace |
 | `missing-manifest` | `manifestPath` names a file that does not exist |

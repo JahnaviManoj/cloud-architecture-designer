@@ -100,7 +100,7 @@ function describeHidden(hidden) {
 
 /**
  * @param {object} projection  from projectView
- * @param {object} snapshot    for provenance and digest
+ * @param {object} snapshot    for provenance
  * @param {object} registry    icon registry
  */
 export function buildDiagram(projection, snapshot, registry) {
@@ -163,7 +163,7 @@ export function buildDiagram(projection, snapshot, registry) {
     const titleRows = [
         `<TR><TD ALIGN="LEFT"><FONT POINT-SIZE="14"><B>${escapeHtmlLabel(`${p.release} · ${p.profile}`)}</B></FONT></TD></TR>`,
         small(mode),
-        small(`${producer} · manifest ${snapshot.manifestSha256.slice(0, 12)}`),
+        small(producer),
         small(`${nodes.length} resource${nodes.length === 1 ? "" : "s"} · ${edges.length} relationship${edges.length === 1 ? "" : "s"}`),
         ...(legend.hidden ? [small(legend.hidden)] : []),
         ...legend.entries.map((x) => small(`${x.line} line: ${x.labels.join(", ")}`)),

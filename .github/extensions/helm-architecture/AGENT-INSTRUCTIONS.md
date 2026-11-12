@@ -1,7 +1,13 @@
-<!-- Copy this file's contents into .github/copilot-instructions.md in the repository where the extension is installed. -->
 # Helm Architecture canvas: agent workflow
 
 This repository has the Copilot canvas **Helm Architecture**, that draws Kubernetes manifests as an architecture diagram. The canvas never runs Helm. You render charts with your own terminal tools, then pass the canvas one file path.
+
+## Finding the chart
+
+- Use the chart, release, namespace and values files the user names.
+- Otherwise, look for a `Chart.yaml` and the values files beside it.
+- If more than one chart or values set fits, ask the user which one to render.
+- For a chart that was submitted before, the panel's refresh prompt already names the chart, release, namespace and values files.
 
 ## Render and submit a chart
 
@@ -11,15 +17,13 @@ This repository has the Copilot canvas **Helm Architecture**, that draws Kuberne
    ```sh
    helm template <release> <chart> --namespace <ns> --dry-run=client --include-crds -f <values-1> -f <values-2> > <dir>/manifests.yaml
    ```
-   **On Windows, run the redirect through `cmd`:** `cmd /c "helm template ... > <dir>\manifests.yaml"`. Windows PowerShell's `>` re-encodes the output (as UTF-16, or UTF-8 with a byte-order mark), which the canvas rejects or which no longer matches Helm's bytes.
+   **On Windows, run the redirect through `cmd`:** `cmd /c "helm template ... > <dir>\manifests.yaml"`. Windows PowerShell's `>` writes UTF-16, which the canvas rejects.
 4. Check the exit status. If Helm failed, explain the error and **do not submit**: never submit partial output or an empty file.
-5. Compute the SHA-256 of the exact bytes of `manifests.yaml`, as 64 lowercase hex characters. On Windows, use `(Get-FileHash <file> -Algorithm SHA256).Hash.ToLower()`. Do not re-encode or rewrite the file afterwards.
-6. Write `contract.json` **last**, in the same directory (example values shown):
+5. Write `contract.json` **last**, in the same directory (example values shown):
    ```json
    {
      "schemaVersion": 1,
      "manifestPath": "manifests.yaml",
-     "manifestSha256": "<hex>",
      "provenance": {
        "producer": "helm", "producerVersion": "<output of helm version --short>",
        "chart": "charts/checkout", "release": "checkout", "profile": "prod", "namespace": "shop",
@@ -29,7 +33,7 @@ This repository has the Copilot canvas **Helm Architecture**, that draws Kuberne
    }
    ```
    `release` and `profile` must match `^[a-z][a-z0-9-]{0,39}$`. No other fields are allowed. Use `sourceRevision: null` unless you know the exact source snapshot, and remember that a commit hash does not describe uncommitted changes.
-7. Call `submit_manifests` with only `contractPath`, the workspace-relative path to `contract.json`. Keep the returned `renderId` and `revision`.
+6. Call `submit_manifests` with only `contractPath`, the workspace-relative path to `contract.json`. Keep the returned `renderId` and `revision`.
 
 ## Explain, inspect and change the view
 
@@ -50,7 +54,7 @@ This repository has the Copilot canvas **Helm Architecture**, that draws Kuberne
   - added and removed resources and relationships
   - changed Helm hooks, declared replicas and Service ports
   - changed relationship evidence
-- Timestamps, digests and the view are ignored, so identical manifests give `identical: true`.
+- Timestamps and the view are ignored, so identical manifests give `identical: true`.
 - Only those fields are compared. Do not claim that the manifests are otherwise the same.
 
 ## Fix a chart
@@ -75,8 +79,24 @@ When the user asks you to fix something the diagram shows (for example a Service
   - If it is `missing_or_ambiguous` or `conflict`, give the user the returned `markdown` snippet. Do not add markers or edit the page yourself unless asked.
 - Publishing the same revision again writes identical bytes and never adds a second embed.
 
-## Charts in this repository
+## Saved views
 
-<!-- Fill in one entry per chart, for example:
-- checkout: chart `charts/checkout`, release `checkout`, namespace `shop`; profiles: staging = `values/common.yaml`, `values/staging.yaml`; prod = `values/common.yaml`, `values/prod.yaml`
--->
+The view (`groupBy`, `direction`, `hiddenKinds`) is kept in `docs/diagrams/<release>-<profile>.view.yaml`, next to the published image.
+
+- **Loading is automatic.** `submit_manifests` applies the saved view when the canvas was showing another release and profile, or nothing, so the diagram first appears with it. There is no load action. Report `viewSource`:
+  - `file`: the saved view was used (`viewPath`)
+  - `session`: the view already in the canvas was kept
+  - `default`: a new canvas with no saved view
+- `unmatchedHiddenKinds` lists hidden kinds that the chart does not contain. They stay in the view, so they hide again if the kind comes back. Mention them, since one may be a typo such as `Secrets`.
+- **Only two actions write the file**, and only when the user asks:
+  - `publish_diagram` writes the image, then the view file. Report `viewFileStatus`; `write_failed` or `cancelled` means the image is new and the view file is not, so tell the user and publish again.
+  - `save_view` with the latest `revision` keeps the view without publishing.
+  - `set_view` never writes the file.
+- If a submission fails with a `VIEW_FILE_…` code, report the file and the problem and stop. Do not delete or rewrite the view file unless the user asks.
+
+To refresh a diagram:
+
+1. Render the chart into a new directory, write the contract and call `submit_manifests`. The saved view is applied automatically.
+2. Change the view only when the user asks (`set_view`).
+3. Publish only when the user asks (`publish_diagram`). This also saves the view.
+4. Tell the user which files changed (`.svg` and `.view.yaml`) so they can review and commit them together.

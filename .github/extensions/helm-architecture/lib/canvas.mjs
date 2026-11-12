@@ -18,12 +18,13 @@ const SUBMIT_DESCRIPTION = [
     "Before calling: (1) create a NEW directory .cache/helm-architecture/<release>-<profile>-<n>/ in the workspace;",
     "(2) run `helm template <release> <chart> --namespace <ns> --dry-run=client --include-crds -f <values> ...` with the values files in precedence order, writing stdout to manifests.yaml in that directory (on Windows redirect through cmd /c \"... > manifests.yaml\", because PowerShell's > re-encodes the output);",
     "(3) check that Helm exited with status 0. If it failed, explain the error and do not submit;",
-    "(4) compute the SHA-256 (lowercase hex) of the exact manifests.yaml bytes;",
-    "(5) write contract.json LAST: {\"schemaVersion\":1,\"manifestPath\":\"manifests.yaml\",\"manifestSha256\":\"<hex>\",\"provenance\":{\"producer\":\"helm\",\"producerVersion\":\"<helm version>\",\"chart\":\"<chart path>\",\"release\":\"<release>\",\"profile\":\"<profile>\",\"namespace\":\"<ns>\",\"values\":[\"<values files in order>\"],\"sourceRevision\":null,\"generatedAt\":\"<RFC 3339 time>\",\"mode\":\"client\"}}.",
+    "(4) write contract.json LAST: {\"schemaVersion\":1,\"manifestPath\":\"manifests.yaml\",\"provenance\":{\"producer\":\"helm\",\"producerVersion\":\"<helm version>\",\"chart\":\"<chart path>\",\"release\":\"<release>\",\"profile\":\"<profile>\",\"namespace\":\"<ns>\",\"values\":[\"<values files in order>\"],\"sourceRevision\":null,\"generatedAt\":\"<RFC 3339 time>\",\"mode\":\"client\"}}.",
     "release and profile must match ^[a-z][a-z0-9-]{0,39}$. No other fields are accepted.",
+    "The saved view in docs/diagrams/<release>-<profile>.view.yaml is applied automatically when another release or profile was shown (viewSource says which view was used); an invalid view file fails the submission with a VIEW_FILE_ code.",
     "Returns renderId and revision (use them with inspect_graph and set_view), node and edge counts, diagnosticCount (the full total) and up to 10 diagnostics;",
     "when there are more, detailsPath names a workspace JSON file listing them. That file keeps at most 1000; diagnosticsRetainedTruncated:true means more were produced.",
     "The diagram shows declared, client-rendered configuration, not live cluster state.",
+    "Full workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md.",
 ].join(" ");
 
 const INSPECT_DESCRIPTION = [
@@ -51,7 +52,7 @@ const COMPARE_DESCRIPTION = [
     "Pass the renderIds returned by submit_manifests. The view and the active diagram do not change.",
     "Returns added and removed resources and relationships, changed Helm hooks, declared replicas and Service ports, and changed relationship evidence, with totals and the first 25 changes;",
     "detailsPath names a workspace JSON file with every change when there are more. Both submissions' provenance is included.",
-    "Timestamps, digests, render IDs and the view are ignored, so identical manifests give identical:true. Fields outside the comparison (such as images or env values) are never compared.",
+    "Timestamps, render IDs and the view are ignored, so identical manifests give identical:true. Fields outside the comparison (such as images or env values) are never compared.",
     "After a chart fix, report which relationship changed, whether other workloads now match, and which diagnostics remain (inspect_graph).",
 ].join(" ");
 
@@ -62,6 +63,15 @@ const PUBLISH_DESCRIPTION = [
     "With updateDocs:true, it also replaces only the lines between <!-- helm-architecture:<release>-<profile>:start --> and the matching :end --> line in docs/architecture.md;",
     "docsStatus says what happened (updated, unchanged, missing_or_ambiguous, conflict, write_failed, cancelled if the canvas was closed first). It never adds markers: if they are missing, give the user the snippet.",
     "Publishing the same revision again writes identical bytes and cannot duplicate the embed. Only publish when the user asks.",
+    "Publishing also saves the view to docs/diagrams/<release>-<profile>.view.yaml (viewFileStatus: written, unchanged, write_failed or cancelled).",
+].join(" ");
+
+const SAVE_VIEW_DESCRIPTION = [
+    "Saves the view the Helm Architecture canvas shows (groupBy, direction, hiddenKinds) to docs/diagrams/<release>-<profile>.view.yaml without publishing the image.",
+    "Pass the latest revision. The revision and the image do not change. Returns viewPath and viewFileStatus (written or unchanged).",
+    "That file is applied automatically the next time this release and profile is submitted to a canvas showing another diagram.",
+    "Only call it when the user wants the view kept without publishing: publish_diagram already saves the view.",
+    "Fails with STALE_REVISION or NOT_READY like set_view, VIEW_FILE_SCHEMA_UNSUPPORTED for a file from a newer version and VIEW_FILE_OWNER_MISMATCH for a file of another release and profile; such files are left alone.",
 ].join(" ");
 
 /** The release version from the extension's package.json, or null if it cannot be read. */
@@ -106,7 +116,8 @@ export function createCanvasOptions({
         description:
             "Draws an inspectable architecture diagram from Kubernetes manifests that the agent renders with Helm: submit them (submit_manifests), "
             + "explain relationships with their manifest evidence (inspect_graph), change the view (set_view), compare submissions (compare_snapshots) "
-            + "and save the image to docs/diagrams (publish_diagram).",
+            + "save the image and its view to docs/diagrams (publish_diagram), or the view alone (save_view). "
+            + "Full workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md.",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         actions: [
             {
@@ -201,6 +212,19 @@ export function createCanvasOptions({
                     additionalProperties: false,
                 },
                 handler: handler("publish_diagram"),
+            },
+            {
+                name: "save_view",
+                description: SAVE_VIEW_DESCRIPTION,
+                inputSchema: {
+                    type: "object",
+                    properties: {
+                        expectedRevision: { type: "integer", minimum: 0, description: "The current revision: the latest one returned." },
+                    },
+                    required: ["expectedRevision"],
+                    additionalProperties: false,
+                },
+                handler: handler("save_view"),
             },
         ],
         open: async (ctx) => {

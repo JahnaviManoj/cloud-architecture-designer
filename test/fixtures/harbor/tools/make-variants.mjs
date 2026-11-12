@@ -4,7 +4,6 @@
 //
 // Manifest edits are plain text edits on Helm's "---" document boundaries,
 // so everything except the targeted bytes stays identical to prod.
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +12,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "variants");
 const prodManifest = readFileSync(join(root, "prod", "manifests.yaml"), "utf8");
 const prodContract = JSON.parse(readFileSync(join(root, "prod", "contract.json"), "utf8"));
-const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 // Helm separates documents with "---\n" lines; keep separators intact.
 const docs = prodManifest.split(/(?=^---\n)/m);
@@ -23,8 +21,8 @@ const findDoc = (kind, name) => {
   return i;
 };
 
-function contract(profile, manifestPath, manifestSha256, extra = {}) {
-  return { ...prodContract, manifestPath, manifestSha256, provenance: { ...prodContract.provenance, profile }, ...extra };
+function contract(profile, manifestPath, extra = {}) {
+  return { ...prodContract, manifestPath, provenance: { ...prodContract.provenance, profile }, ...extra };
 }
 function write(name, files) {
   const dir = join(out, name);
@@ -44,7 +42,7 @@ rmSync(out, { recursive: true, force: true });
   d[i] = d[i].replace(/(selector:\n(?:    .*\n)*?    component: )core\n/, "$1core-wrong\n");
   if (d[i] === before) throw new Error("selector edit did not apply");
   const m = d.join("");
-  write("broken-selector", { "manifests.yaml": m, "contract.json": contract("prod-broken-selector", "manifests.yaml", sha(m)) });
+  write("broken-selector", { "manifests.yaml": m, "contract.json": contract("prod-broken-selector", "manifests.yaml") });
 }
 
 // 2. Missing Secret: drop Secret/harbor-registry-htpasswd (still referenced by harbor-registry).
@@ -52,7 +50,7 @@ rmSync(out, { recursive: true, force: true });
   const d = [...docs];
   d.splice(findDoc("Secret", "harbor-registry-htpasswd"), 1);
   const m = d.join("");
-  write("missing-secret", { "manifests.yaml": m, "contract.json": contract("prod-missing-secret", "manifests.yaml", sha(m)) });
+  write("missing-secret", { "manifests.yaml": m, "contract.json": contract("prod-missing-secret", "manifests.yaml") });
 }
 
 // 3. Duplicate object identity: Service/harbor-portal appears twice.
@@ -61,10 +59,10 @@ rmSync(out, { recursive: true, force: true });
   const i = findDoc("Service", "harbor-portal");
   d.splice(i + 1, 0, d[i]);
   const m = d.join("");
-  write("duplicate-object", { "manifests.yaml": m, "contract.json": contract("prod-duplicate-object", "manifests.yaml", sha(m)) });
+  write("duplicate-object", { "manifests.yaml": m, "contract.json": contract("prod-duplicate-object", "manifests.yaml") });
 }
 
-// 4. Malformed YAML (digest is correct, so failure must come from the parser).
+// 4. Malformed YAML (the contract is valid, so failure must come from the parser).
 //    The broken document carries a sentinel: it must not be echoed in errors.
 {
   const m = prodManifest + `---
@@ -76,7 +74,7 @@ data:
   key: "SENTINEL-malformed-yaml-payload
   other: [unclosed
 `;
-  write("malformed-yaml", { "manifests.yaml": m, "contract.json": contract("prod-malformed", "manifests.yaml", sha(m)) });
+  write("malformed-yaml", { "manifests.yaml": m, "contract.json": contract("prod-malformed", "manifests.yaml") });
 }
 
 // 4b. Null volume source: reproduces the upstream chart quirk where core's
@@ -88,7 +86,7 @@ data:
   d[i] = d[i].replace(/(      - name: ca-download\n        secret:\n)          secretName: [^\n]*\n/, "$1");
   if (d[i] === before) throw new Error("ca-download edit did not apply");
   const m = d.join("");
-  write("null-secret-volume", { "manifests.yaml": m, "contract.json": contract("prod-null-secret", "manifests.yaml", sha(m)) });
+  write("null-secret-volume", { "manifests.yaml": m, "contract.json": contract("prod-null-secret", "manifests.yaml") });
 }
 
 // 4c. Duplicate YAML mapping key: reproduces the upstream chart quirk where
@@ -102,49 +100,45 @@ data:
   d[i] = d[i].replace(/(    app\.kubernetes\.io\/version: [^\n]*\n)(?:    prometheus: kube-prometheus\n)?/, "$1    release: kube-prometheus\n");
   if (d[i] === before) throw new Error("ServiceMonitor label edit did not apply");
   const m = d.join("");
-  write("duplicate-yaml-key", { "manifests.yaml": m, "contract.json": contract("prod-duplicate-yaml-key", "manifests.yaml", sha(m)) });
+  write("duplicate-yaml-key", { "manifests.yaml": m, "contract.json": contract("prod-duplicate-yaml-key", "manifests.yaml") });
 }
 
 // The remaining variants reuse prod's manifest via a path relative to the contract's directory.
 const prodRel = "../../prod/manifests.yaml";
-const prodSha = sha(prodManifest);
-
-// 5. Digest mismatch: valid manifest, wrong digest.
-write("digest-mismatch", { "contract.json": contract("prod-digest-mismatch", prodRel, "0".repeat(64)) });
 
 // 6. Valid cross-directory reference (should SUCCEED and equal prod semantically).
-write("relative-manifest-path", { "contract.json": contract("prod-relative-path", prodRel, prodSha) });
+write("relative-manifest-path", { "contract.json": contract("prod-relative-path", prodRel) });
 
 // 7. Unknown top-level field.
-write("unknown-field", { "contract.json": contract("prod-unknown-field", prodRel, prodSha, { outputPath: "docs/diagrams/x.svg" }) });
+write("unknown-field", { "contract.json": contract("prod-unknown-field", prodRel, { outputPath: "docs/diagrams/x.svg" }) });
 
 // 8. Unknown provenance field.
 {
-  const c = contract("prod-unknown-prov", prodRel, prodSha);
+  const c = contract("prod-unknown-prov", prodRel);
   c.provenance.command = "helm template harbor . | sh";
   write("unknown-provenance-field", { "contract.json": c });
 }
 
 // 9. Invalid profile ID (uppercase, underscore).
-write("bad-profile-id", { "contract.json": contract("Prod_1", prodRel, prodSha) });
+write("bad-profile-id", { "contract.json": contract("Prod_1", prodRel) });
 
 // 10. Absolute manifest path.
-write("absolute-manifest-path", { "contract.json": contract("prod-absolute", "/etc/passwd", prodSha) });
+write("absolute-manifest-path", { "contract.json": contract("prod-absolute", "/etc/passwd") });
 
 // 11. Manifest path escaping the workspace.
 write("escaping-manifest-path", {
-  "contract.json": contract("prod-escape", "../".repeat(12) + "outside-workspace.yaml", prodSha),
+  "contract.json": contract("prod-escape", "../".repeat(12) + "outside-workspace.yaml"),
 });
 
 // 12. Manifest file does not exist.
-write("missing-manifest", { "contract.json": contract("prod-missing-file", "does-not-exist.yaml", prodSha) });
+write("missing-manifest", { "contract.json": contract("prod-missing-file", "does-not-exist.yaml") });
 
 // 13. Wrong schema version.
-write("wrong-schema-version", { "contract.json": { ...contract("prod-schema-2", prodRel, prodSha), schemaVersion: 2 } });
+write("wrong-schema-version", { "contract.json": { ...contract("prod-schema-2", prodRel), schemaVersion: 2 } });
 
 // 14. Duplicate JSON key (hand-written: JSON.stringify cannot produce one).
 {
-  const c = JSON.stringify(contract("prod-dup-key", prodRel, prodSha), null, 2);
+  const c = JSON.stringify(contract("prod-dup-key", prodRel), null, 2);
   write("duplicate-json-key", {
     "contract.json": c.replace(`"manifestPath": "${prodRel}",`, `"manifestPath": "${prodRel}",\n  "manifestPath": "../../staging/manifests.yaml",`) + "\n",
   });
@@ -152,7 +146,7 @@ write("wrong-schema-version", { "contract.json": { ...contract("prod-schema-2", 
 
 // 15. Bad timestamp and bad mode.
 {
-  const c = contract("prod-bad-meta", prodRel, prodSha);
+  const c = contract("prod-bad-meta", prodRel);
   c.provenance.generatedAt = "yesterday";
   c.provenance.mode = "server";
   write("bad-provenance-values", { "contract.json": c });

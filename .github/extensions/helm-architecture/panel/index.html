@@ -59,6 +59,20 @@
     <p id="view-message" class="muted" aria-live="polite"></p>
   </section>
 
+  <section id="view-file-section" aria-labelledby="view-file-heading" hidden>
+    <h2 id="view-file-heading">Saved view</h2>
+    <dl class="facts">
+      <div><dt>File</dt><dd id="view-file-path" class="mono"></dd></div>
+      <div><dt>Status</dt><dd id="view-file-status"></dd></div>
+    </dl>
+    <p id="view-file-unsaved" class="note" hidden>The view has changed since then. It is not saved yet.</p>
+    <div class="tools">
+      <button id="view-file-save" type="button">Save view</button>
+    </div>
+    <p class="muted small">Publishing the diagram also saves the view.</p>
+    <p id="view-file-message" class="muted" aria-live="polite"></p>
+  </section>
+
   <section id="outline-section" aria-labelledby="outline-heading" hidden>
     <h2 id="outline-heading">Outline</h2>
     <p class="muted">The same resources and relationships as the image. Select one to see the manifest fields behind it.</p>

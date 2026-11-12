@@ -1,7 +1,6 @@
 {
   "schemaVersion": 1,
   "manifestPath": "not-here.yaml",
-  "manifestSha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "provenance": {
     "producer": "other",
     "release": "checkout",

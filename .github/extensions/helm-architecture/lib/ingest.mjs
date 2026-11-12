@@ -3,10 +3,9 @@
 //   1. resolve contractPath inside the workspace and read it (64 KiB ceiling)
 //   2. validate the contract strictly
 //   3. resolve manifestPath relative to the contract's directory, read it once (10 MiB ceiling)
-//   4. verify SHA-256 over those exact bytes, before any parsing
-//   5. parse and project the same bytes, and derive relationships (graph.mjs)
+//   4. parse and project those bytes, and derive relationships (graph.mjs)
 //      under an opaque render ID, in a worker (15 s ceiling, bounded memory)
-//   6. assign receivedAt
+//   5. assign receivedAt
 //
 // The caller (CanvasInstance) lays out the diagram next and installs the
 // snapshot only if that succeeds too.
@@ -14,9 +13,9 @@
 // The snapshot holds only the sanitized projection, so the contract and
 // manifest files may be deleted after a successful submission.
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { dirname } from "node:path";
-import { CodedError, WorkerJobs } from "./worker-jobs.mjs";
+import { WorkerJobs } from "./worker-jobs.mjs";
 import { parseContract } from "./contract.mjs";
 import { displayPath, readWorkspaceFile, realWorkspaceRoot, resolveRelative } from "./paths.mjs";
 import { DEFAULT_PARSE_LIMITS } from "./manifests.mjs";
@@ -65,7 +64,7 @@ export class ParseJobs extends WorkerJobs {
 export const newRenderId = () => "r-" + randomBytes(8).toString("hex");
 
 /**
- * Reads, verifies and parses one submission. Throws CodedError on failure.
+ * Reads, validates and parses one submission. Throws CodedError on failure.
  * @returns {Promise<object>} the snapshot to retain
  */
 export async function ingestSubmission({
@@ -86,13 +85,6 @@ export async function ingestSubmission({
     const manifestAbs = resolveRelative(root, dirname(contractFile.realPath), contract.manifestPath, "manifestPath");
     const manifestFile = readWorkspaceFile(root, manifestAbs, { maxBytes: limits.manifestBytes, field: "manifestPath" });
     const manifestBytes = manifestFile.buffer.length;
-    const actual = createHash("sha256").update(manifestFile.buffer).digest("hex");
-    if (actual !== contract.manifestSha256) {
-        throw new CodedError("MANIFEST_DIGEST_MISMATCH",
-            `The manifest's SHA-256 is ${actual}, but the contract says ${contract.manifestSha256}. No snapshot was installed.`, {
-                hint: "Compute the digest over the exact manifest bytes after Helm finishes, then write the contract last.",
-            });
-    }
 
     const renderId = makeRenderId();
     const parsed = await parseJobs.parse(manifestFile.buffer, {
@@ -111,7 +103,6 @@ export async function ingestSubmission({
     return {
         renderId,
         receivedAt: now().toISOString(),
-        manifestSha256: actual,
         manifestBytes,
         documents: parsed.documents,
         contractPath: displayPath(root, contractAbs),
@@ -143,7 +134,6 @@ export function snapshotSummary(snapshot) {
     return {
         renderId: snapshot.renderId,
         receivedAt: snapshot.receivedAt,
-        manifestSha256: snapshot.manifestSha256,
         manifestBytes: snapshot.manifestBytes,
         provenance: snapshot.provenance,
         counts: snapshot.counts,
@@ -161,7 +151,6 @@ export function submissionResponseFields(snapshot) {
         renderId: snapshot.renderId,
         profile: snapshot.provenance.profile,
         release: snapshot.provenance.release,
-        manifestSha256: snapshot.manifestSha256,
         receivedAt: snapshot.receivedAt,
         counts: {
             nodes: snapshot.counts.nodes,

@@ -273,6 +273,12 @@ test("diagram bytes are deterministic for the same snapshot and view, and match 
     const other = (await ingest("rendered/prod")).instance.svg;
     assert.equal(other, instance.svg, "a second submission of the same manifest draws identical bytes");
 
+    // The subtitle is the producer only; no manifest digest is drawn.
+    const texts = svgTexts(instance.svg);
+    const p = snap.provenance;
+    assert.ok(texts.includes(`${p.producer} ${p.producerVersion}`), "producer line");
+    assert.ok(!texts.some((t) => /manifest/i.test(t)), "no text mentions a manifest");
+
     if (process.env.UPDATE_REFERENCE === "1" || !existsSync(REFERENCE)) {
         mkdirSync(dirname(REFERENCE), { recursive: true });
         writeFileSync(REFERENCE, instance.svg);

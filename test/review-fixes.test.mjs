@@ -3,7 +3,6 @@
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { request } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -49,7 +48,6 @@ async function open(workspace, canvas = createCanvasOptions()) {
     return { canvas, ctx, url, call, instance: await canvas.instances.get(instanceId) };
 }
 
-const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 
 /** Writes manifests.yaml and contract.json (contract last) under <ws>/<dir>. Returns the contract path. */
 function writeSubmission(ws, dir, manifest) {
@@ -58,7 +56,7 @@ function writeSubmission(ws, dir, manifest) {
     const b = Buffer.from(manifest, "utf8");
     writeFileSync(join(abs, "manifests.yaml"), b);
     writeFileSync(join(abs, "contract.json"), JSON.stringify({
-        schemaVersion: 1, manifestPath: "manifests.yaml", manifestSha256: sha256(b),
+        schemaVersion: 1, manifestPath: "manifests.yaml",
         provenance: {
             producer: "helm", producerVersion: "v4.3.1", chart: "charts/fix", release: "fix", profile: "test", namespace: "shop",
             values: [], sourceRevision: null, generatedAt: "2026-11-01T12:00:00Z", mode: "client",
@@ -406,7 +404,7 @@ const panelState = (byKind, refreshPrompt = "prompt A") => ({
     diagram: { revision: 1 },
     refreshPrompt,
     snapshot: {
-        renderId: "r-0000000000000000", activatedAtRevision: 1, receivedAt: "2026-11-06T00:00:00Z", manifestSha256: "0".repeat(64),
+        renderId: "r-0000000000000000", activatedAtRevision: 1, receivedAt: "2026-11-06T00:00:00Z",
         contractPath: "c/contract.json", counts: { byKind }, resources: [], diagnostics: [], diagnosticTotal: 0,
         provenance: { producer: "helm", mode: "client", release: "fix", profile: "test", namespace: "shop", generatedAt: "2026-11-06T00:00:00Z" },
     },
@@ -760,4 +758,30 @@ test("review 3 P2-02: Reconnect aborts a request still pending, and its late ans
     await tick();
     assert.equal(panel.$("status").textContent, "Waiting for a render.", "the old loop's late answer did not overwrite the state");
     assert.deepEqual(timers, [700], "exactly one poll loop is running");
+});
+
+test("an action's result is drawn at once, without waiting for the next poll", async () => {
+    // Regression: act() refreshed with no poll loop, and refresh() dropped that answer as stale,
+    // so a button's result (a comparison, a saved view) appeared only on the next 700 ms poll.
+    const idle = JSON.parse(JSON.stringify((await open(tempDir())).instance.snapshot()));
+    const after = { ...structuredClone(idle), events: idle.events + 1, status: "rendering" };
+    let acted = false;
+    const timers = [];
+    const panel = loadPanel({
+        fetch: async (url) => {
+            if (String(url).startsWith("actions/")) {
+                acted = true;
+                return { ok: true, json: async () => ({ ok: true }) };
+            }
+            return { ok: true, json: async () => structuredClone(acted ? after : idle) };
+        },
+        setTimeout: (fn, ms) => { if (ms !== REQUEST_TIMEOUT_MS) timers.push(ms); return 0; },
+    });
+    await tick();
+    assert.equal(panel.$("status").textContent, "Waiting for a render.");
+    const pollsBefore = timers.length;
+
+    await panel.context.act("save_view", { expectedRevision: 0 });
+    assert.equal(panel.$("status").textContent, "Rendering…", "the state after the action is drawn by the action's own refresh");
+    assert.equal(timers.length, pollsBefore, "no poll ran in between");
 });
