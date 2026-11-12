@@ -759,3 +759,29 @@ test("review 3 P2-02: Reconnect aborts a request still pending, and its late ans
     assert.equal(panel.$("status").textContent, "Waiting for a render.", "the old loop's late answer did not overwrite the state");
     assert.deepEqual(timers, [700], "exactly one poll loop is running");
 });
+
+test("an action's result is drawn at once, without waiting for the next poll", async () => {
+    // Regression: act() refreshed with no poll loop, and refresh() dropped that answer as stale,
+    // so a button's result (a comparison, a saved view) appeared only on the next 700 ms poll.
+    const idle = JSON.parse(JSON.stringify((await open(tempDir())).instance.snapshot()));
+    const after = { ...structuredClone(idle), events: idle.events + 1, status: "rendering" };
+    let acted = false;
+    const timers = [];
+    const panel = loadPanel({
+        fetch: async (url) => {
+            if (String(url).startsWith("actions/")) {
+                acted = true;
+                return { ok: true, json: async () => ({ ok: true }) };
+            }
+            return { ok: true, json: async () => structuredClone(acted ? after : idle) };
+        },
+        setTimeout: (fn, ms) => { if (ms !== REQUEST_TIMEOUT_MS) timers.push(ms); return 0; },
+    });
+    await tick();
+    assert.equal(panel.$("status").textContent, "Waiting for a render.");
+    const pollsBefore = timers.length;
+
+    await panel.context.act("save_view", { expectedRevision: 0 });
+    assert.equal(panel.$("status").textContent, "Rendering…", "the state after the action is drawn by the action's own refresh");
+    assert.equal(timers.length, pollsBefore, "no poll ran in between");
+});

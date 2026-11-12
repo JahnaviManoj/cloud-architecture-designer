@@ -683,7 +683,9 @@ async function refresh(loop) {
     if (stopped) return;
     try {
         const state = await fetchState();
-        if (loop !== pollLoop) return; // a Reconnect replaced this loop; its own request is newer
+        // A poll from a loop that a Reconnect replaced is stale: the new loop's request is newer.
+        // A refresh after the panel's own action (no loop) is drawn at once, not on the next poll.
+        if (loop !== undefined && loop !== pollLoop) return;
         if (state.events !== lastEvents) {
             lastEvents = state.events;
             render(state);
