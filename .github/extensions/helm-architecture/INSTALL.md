@@ -11,8 +11,8 @@ The Helm Architecture canvas draws Kubernetes manifests as an inspectable archit
 
 ## Install
 
-1. Unzip the release archive at the root of your repository. It contains only `.github/extensions/helm-architecture/`, which holds this file, the code, the panel, the icons and the pinned dependencies. Nothing needs to be installed with npm.
-2. Optional, but recommended: check the files against the published list. Every file's SHA-256 is in `helm-architecture-<version>.files.json`, published next to the archive.
+1. Copy the folder `.github/extensions/helm-architecture/` into the same place in your repository. It holds this file, the code, the panel and the icons.
+2. In the copied folder, run `npm ci` once. It installs the two pinned dependencies (the renderer and the YAML parser) exactly as recorded in its `package-lock.json`.
 3. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there, and the canvas writes its temporary report files there.
 4. If you want published diagrams in your docs, create `docs/architecture.md` with one marker pair per release and profile:
    ```markdown

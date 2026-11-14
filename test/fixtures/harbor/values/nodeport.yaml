@@ -1,8 +1,0 @@
-# NodePort: no Ingress. Traffic enters through the chart's nginx Deployment
-# and a NodePort Service named "harbor"; nginx proxies to core/portal by
-# config file, which is NOT a Kubernetes-level edge.
-expose:
-  type: nodePort
-  tls:
-    enabled: false
-externalURL: http://harbor.example.test:30002

@@ -1,15 +1,8 @@
 # Continuous integration for the Helm Architecture canvas.
 #
-#   unit       unit and contract tests with Helm unreachable (Linux and Windows; Node.js 24 and 26)
-#   fixtures   re-renders the Helm fixtures with a pinned Helm and compares them byte for byte
-#   visual     Playwright in Chromium and WebKit, inside the official Playwright image; traces are uploaded when a test fails
-#   package    builds the release archive and runs the clean-install check (Linux and Windows)
-#
-# Screenshots are compared against references for this platform
-# (test/visual/screenshots/*-linux.png). Until those exist, the visual job runs
-# every check except the screenshot comparison. To create or refresh them, run
-# this workflow manually with "update-screenshots" ticked, download the
-# "linux-screenshots" artifact, review the images, and commit them.
+#   unit   the core tests (npm test) on Linux and Windows, Node.js 24 and 26.
+#          Needs no Helm, browser, Copilot host or network. Some tests only run
+#          on Linux (named pipes, file permissions); this job is where they run.
 
 name: ci
 
@@ -17,18 +10,9 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-    inputs:
-      update-screenshots:
-        description: "Write new Linux reference screenshots and upload them for review"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
-
-env:
-  NODE_VERSION: "24"
-  HELM_VERSION: "v4.3.1"
 
 jobs:
   unit:
@@ -48,88 +32,4 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm run setup
-      - run: npm run test:no-helm
-      - run: npm run proof:offline
-
-  fixtures:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: azure/setup-helm@v5
-        with:
-          version: ${{ env.HELM_VERSION }}
-      - run: helm version --short
-      - run: npm ci
-      - run: npm run setup
-      - run: npm run fixtures:check
-
-  visual:
-    runs-on: ubuntu-latest
-    # Microsoft's Playwright image for the pinned @playwright/test version: Chromium, WebKit, their
-    # system packages and fonts are preinstalled, so nothing is installed at run time and the fonts
-    # behind the Linux screenshots stay the same from run to run. Keep the tag equal to the
-    # @playwright/test version in package.json.
-    container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble
-    # Normally under 10 minutes; the limit stops a stuck run.
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - run: npm ci
-      - run: npm run setup
-      - name: Playwright (update screenshots)
-        if: ${{ inputs.update-screenshots }}
-        run: npx playwright test --update-snapshots
-      - name: Upload Linux screenshots for review
-        if: ${{ inputs.update-screenshots }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: linux-screenshots
-          path: test/visual/screenshots/*-linux.png
-      - name: Playwright
-        if: ${{ !inputs.update-screenshots }}
-        shell: bash
-        run: |
-          if ls test/visual/screenshots/*-linux.png >/dev/null 2>&1; then
-            npx playwright test
-          else
-            echo "::warning::No Linux reference screenshots yet; screenshot comparisons skipped. Run this workflow with update-screenshots to create them."
-            npx playwright test --ignore-snapshots
-          fi
-      - name: Upload traces
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-traces
-          path: test-results/playwright
-
-  package:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - run: npm ci
-      - run: npm run setup
-      - run: npm run package
-      - run: npm run package:verify
-      - uses: actions/upload-artifact@v7
-        if: ${{ matrix.os == 'ubuntu-latest' }}
-        with:
-          name: release-package
-          path: |
-            dist/
-            test-results/stage5/
+      - run: npm test

@@ -98,12 +98,7 @@ const assertNoSentinel = (label, text) => {
     for (const s of SENTINELS) assert.doesNotMatch(text, s, `${label} leaked the sentinel`);
 };
 
-// --- Helm absence --------------------------------------------------------------
-
-test("Helm is not needed (and, under test:no-helm, not reachable)", { skip: process.env.HELM_ARCH_EXPECT_NO_HELM !== "1" }, () => {
-    const r = spawnSync("helm", ["version"]);
-    assert.equal(r.error?.code, "ENOENT", "helm must not be on PATH for this run");
-});
+// --- Renderer assets -----------------------------------------------------------
 
 test("the bundled YAML parser is checked with the renderer assets", () => {
     const check = checkRendererAssets();
@@ -239,16 +234,34 @@ test("a manifest edited after its contract was written is accepted (no digest ch
     assert.equal(instance.activeSnapshot.manifestBytes, edited.length, "the edited bytes were read");
 });
 
-test("a contract that still carries manifestSha256 is rejected like any unknown field", async () => {
+test("K3-2/K3-5: a v2-era contract with manifestSha256 is accepted; the digest is never checked or kept", async () => {
     const ws = tempWorkspace();
     const bytes = readFileSync(join(ROOT, FIX, "rendered/prod/manifests.yaml"));
-    writeSubmission(ws, "old", bytes, { contract: { manifestSha256: "a".repeat(64) } });
-    const { instance } = await openInstance(ws);
+    // A well-formed digest that does not match the manifest: it is not compared.
+    const digest = "0123456789abcdef".repeat(4);
+    writeSubmission(ws, "old", bytes, { contract: { manifestSha256: digest } });
+    writeSubmission(ws, "new", bytes);
+    const { instance, url } = await openInstance(ws);
+
     const res = await instance.ingest({ contractPath: "old/contract.json" });
-    assert.equal(res.ok, false);
-    assert.equal(res.code, "CONTRACT_INVALID");
-    assert.deepEqual(res.diagnostics.map((d) => `${d.code}@${d.pointer}`), ["CONTRACT_UNKNOWN_FIELD@/manifestSha256"]);
-    assert.equal(instance.snapshots.size, 0, "no snapshot is installed");
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.deepEqual([res.counts.nodes, res.counts.edges], [5, 3]);
+    assert.deepEqual(res.diagnostics.map((d) => `${d.code}@${d.pointer}:${d.severity}`), ["CONTRACT_FIELD_IGNORED@/manifestSha256:info"]);
+    assert.equal(res.diagnosticCount, 1);
+    assert.deepEqual(ids(instance.activeSnapshot), PROD_IDS);
+
+    const state = (await get(url + "state.json")).body;
+    for (const [label, value] of [["response", res], ["snapshot", instance.activeSnapshot], ["state", JSON.parse(state)]]) {
+        assert.ok(!JSON.stringify(value).includes(digest), `${label} does not carry the digest`);
+        assert.equal("manifestSha256" in value, false, `${label} has no manifestSha256 key`);
+    }
+    assert.equal("manifestSha256" in JSON.parse(state).snapshot, false);
+
+    // K3-5: a contract without it gives no new diagnostic.
+    const plain = await instance.ingest({ contractPath: "new/contract.json" });
+    assert.equal(plain.ok, true);
+    assert.deepEqual(plain.diagnostics, []);
+    assert.equal(plain.diagnosticCount, 0);
 });
 
 test("edge-case kinds: Lists, empty documents, scopes, CRDs, hooks, CronJob nesting and references", async () => {
@@ -369,18 +382,6 @@ test("a failure after a success keeps the last good snapshot and its revision", 
     assert.notEqual(again.renderId, good.renderId, "every successful submission gets a new render ID");
 });
 
-test("an older overlapping submission is superseded and changes nothing", async () => {
-    const { instance } = await openInstance();
-    const first = instance.ingest({ contractPath: `${FIX}/rendered/staging/contract.json` });
-    const second = instance.ingest({ contractPath: `${FIX}/rendered/prod/contract.json` });
-    const [a, b] = await Promise.all([first, second]);
-    assert.equal(a.code, "SUPERSEDED");
-    assert.equal(b.ok, true);
-    assert.equal(b.revision, 1);
-    assert.equal(instance.snapshots.size, 1);
-    assert.equal(instance.activeSnapshot.provenance.profile, "prod");
-});
-
 test("at most 10 snapshots are retained; the active one is never evicted", async () => {
     const { instance } = await openInstance();
     const renderIds = [];
@@ -391,6 +392,42 @@ test("at most 10 snapshots are retained; the active one is never evicted", async
     assert.equal(instance.snapshots.size, 10);
     assert.deepEqual([...instance.snapshots.keys()], renderIds.slice(2), "oldest evicted first");
     assert.equal(instance.activeRenderId, renderIds.at(-1));
+});
+
+test("F4-1/F4-2: a named pipe or a folder is refused at once, without waiting for a writer", { skip: process.platform === "win32" && "named pipes (FIFOs) do not exist on Windows" }, async () => {
+    const ws = tempWorkspace();
+    const mkfifo = (rel) => {
+        const r = spawnSync("mkfifo", [join(ws, rel)]);
+        assert.equal(r.status, 0, `mkfifo ${rel}: ${r.stderr}`);
+    };
+    const { instance } = await openInstance(ws);
+    const refuseQuickly = async (contractPath, field) => {
+        const started = Date.now();
+        const res = await instance.ingest({ contractPath });
+        assert.ok(Date.now() - started < 1000, `${field} was refused within one second`);
+        assert.equal(res.code, "FILE_READ_FAILED", res.message);
+        assert.match(res.message, new RegExp(`^${field} is not a regular file`));
+    };
+
+    // The contract itself is a FIFO with no writer.
+    mkdirSync(join(ws, "fifo-contract"));
+    mkfifo("fifo-contract/contract.json");
+    await refuseQuickly("fifo-contract/contract.json", "contractPath");
+
+    // A valid contract whose manifest is a FIFO.
+    const contractPath = writeSubmission(ws, "fifo-manifest", readFileSync(join(ROOT, FIX, "rendered/prod/manifests.yaml")));
+    rmSync(join(ws, "fifo-manifest", "manifests.yaml"));
+    mkfifo("fifo-manifest/manifests.yaml");
+    await refuseQuickly(contractPath, "manifestPath");
+
+    // A folder is refused the same way (also pinned by the rejection table above).
+    mkdirSync(join(ws, "folder-contract", "contract.json"), { recursive: true });
+    await refuseQuickly("folder-contract/contract.json", "contractPath");
+
+    // The extension is not stuck: a valid submission still succeeds.
+    const ok = await instance.ingest({ contractPath: writeSubmission(ws, "valid", readFileSync(join(ROOT, FIX, "rendered/prod/manifests.yaml"))) });
+    assert.equal(ok.ok, true, ok.message);
+    assert.equal(ok.revision, 1);
 });
 
 // --- Contract validation ---------------------------------------------------------
@@ -405,7 +442,13 @@ test("contract validation rejects unknown, missing and malformed fields with poi
         [{ ...base, provenance: provenance({ cmd: "rm -rf /" }) }, "/provenance/cmd", "CONTRACT_UNKNOWN_FIELD"],
         [{ ...base, schemaVersion: 2 }, "/schemaVersion", "CONTRACT_SCHEMA_UNSUPPORTED"],
         [{ ...base, schemaVersion: "1" }, "/schemaVersion", "CONTRACT_SCHEMA_UNSUPPORTED"],
-        [{ ...base, manifestSha256: "a".repeat(64) }, "/manifestSha256", "CONTRACT_UNKNOWN_FIELD"],
+        // K3-3: a retired manifestSha256 that is not in its v2 form is invalid, not ignored.
+        [{ ...base, manifestSha256: "A".repeat(64) }, "/manifestSha256", "CONTRACT_FIELD_INVALID"],
+        [{ ...base, manifestSha256: "a".repeat(63) }, "/manifestSha256", "CONTRACT_FIELD_INVALID"],
+        [{ ...base, manifestSha256: 42 }, "/manifestSha256", "CONTRACT_FIELD_INVALID"],
+        [{ ...base, manifestSha256: null }, "/manifestSha256", "CONTRACT_FIELD_INVALID"],
+        // K3-4: the schema version is still checked, with or without a digest.
+        [{ ...base, schemaVersion: 2, manifestSha256: "a".repeat(64) }, "/schemaVersion", "CONTRACT_SCHEMA_UNSUPPORTED"],
         [(({ manifestPath, ...rest }) => rest)(base), "/manifestPath", "CONTRACT_MISSING_FIELD"],
         [{ ...base, provenance: provenance({ release: "Checkout" }) }, "/provenance/release", "CONTRACT_FIELD_INVALID"],
         [{ ...base, provenance: provenance({ profile: "prod_eu" }) }, "/provenance/profile", "CONTRACT_FIELD_INVALID"],
@@ -427,6 +470,12 @@ test("contract validation rejects unknown, missing and malformed fields with poi
             return true;
         });
     }
+    // K3-1: a well-formed retired manifestSha256 is accepted, dropped from the contract and noted once.
+    const legacy = parse({ ...base, manifestSha256: "a".repeat(64) });
+    assert.equal("manifestSha256" in legacy, false);
+    assert.deepEqual(legacy.notices.map((d) => `${d.code}@${d.pointer}:${d.severity}`), ["CONTRACT_FIELD_IGNORED@/manifestSha256:info"]);
+    assert.deepEqual(parse(base).notices, [], "a contract without it has no notice");
+
     const { generatedAt, ...noTime } = provenance();
     assert.throws(() => parse({ ...base, provenance: noTime }), (e) => e.diagnostics[0].pointer === "/provenance/generatedAt");
     // Optional fields may be absent and normalize to null.

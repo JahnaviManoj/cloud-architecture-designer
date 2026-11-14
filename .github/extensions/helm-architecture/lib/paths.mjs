@@ -3,13 +3,65 @@
 // Paths arrive as workspace- or contract-relative strings. They are checked
 // lexically, then again after resolving symlinks and junctions, and files are
 // read once through a single descriptor with a byte ceiling.
+//
+// A file is checked to be a regular file before it is opened, and is opened
+// without blocking, so a named pipe (FIFO) can never stall the extension.
+// Folders are created one level at a time, each inside a folder that has
+// already been checked, so nothing is created outside the workspace.
 
-import { closeSync, fstatSync, openSync, readSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { closeSync, constants as fsConstants, fstatSync, mkdirSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CodedError } from "./worker-jobs.mjs";
 import { isPrintable, safeText } from "./diagnostics.mjs";
 
 const MAX_PATH_LENGTH = 1024;
+
+/**
+ * Read-only, and non-blocking where the platform has the flag: opening a FIFO
+ * then returns at once instead of waiting for a writer. Windows has no
+ * O_NONBLOCK, and its named pipes live outside the workspace's file system.
+ * The flag has no effect on reading a regular file.
+ */
+export const READ_FLAGS = fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0);
+
+/** True when `path` is an existing regular file (links followed). Never opens it. */
+export function isRegularFile(path) {
+    try {
+        return statSync(path).isFile();
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Creates `segments` below the canonical folder `base`, one folder at a time.
+ * Each folder is created only inside a folder already checked, and is checked
+ * itself after resolving links: it must still be inside `base`. Returns the
+ * canonical path of the last folder.
+ * @param {string} base canonical absolute folder
+ * @param {string[]} segments folder names below `base`
+ * @param {{ outside: () => CodedError, failed: (shown: string) => CodedError }} errors
+ */
+export function ensureDirInside(base, segments, { outside, failed }) {
+    let current = base;
+    for (let i = 0; i < segments.length; i++) {
+        const next = join(current, segments[i]);
+        try {
+            mkdirSync(next);
+        } catch (err) {
+            if (err?.code !== "EEXIST") throw failed(segments.slice(0, i + 1).join("/"));
+        }
+        let real;
+        try {
+            real = realpathSync.native(next);
+        } catch {
+            throw failed(segments.slice(0, i + 1).join("/")); // e.g. a link to nowhere
+        }
+        if (!isInside(base, real)) throw outside();
+        current = real;
+    }
+    return current;
+}
 
 /** True when `target` is `root` itself or below it. Both must be absolute and canonical. */
 export function isInside(root, target) {
@@ -88,9 +140,19 @@ export function readWorkspaceFile(root, absolutePath, { maxBytes, field }) {
         throw new CodedError("PATH_OUTSIDE_WORKSPACE", `${field} links to a file outside the workspace: ${safeText(shown)}`);
     }
 
+    // Checked before opening: opening a FIFO for a blocking read waits for a writer forever.
+    let before;
+    try {
+        before = statSync(realPath);
+    } catch {
+        throw new CodedError("FILE_READ_FAILED", `${field} could not be opened: ${safeText(shown)}`);
+    }
+    if (!before.isFile()) {
+        throw new CodedError("FILE_READ_FAILED", `${field} is not a regular file: ${safeText(shown)}`);
+    }
     let fd;
     try {
-        fd = openSync(realPath, "r");
+        fd = openSync(realPath, READ_FLAGS);
     } catch {
         throw new CodedError("FILE_READ_FAILED", `${field} could not be opened: ${safeText(shown)}`);
     }

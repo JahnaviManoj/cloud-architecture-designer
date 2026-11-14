@@ -5,9 +5,10 @@
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-    cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+    chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -17,7 +18,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
 import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/instance.mjs";
 import {
-    MAX_VIEW_FILE_BYTES, VIEW_FILE_COMMENT, compareGenerator, parseViewFile, serializeViewFile, viewFilePath,
+    MAX_VIEW_FILE_BYTES, VIEW_FILE_COMMENT, assertReplaceable, compareGenerator, parseViewFile, serializeViewFile, viewFilePath,
 } from "../.github/extensions/helm-architecture/lib/view-file.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -587,6 +588,64 @@ test("C3-22: a docs/diagrams link that leaves the workspace is refused; no actio
     assert.equal((await h2.call("publish_diagram", { expectedRevision: 1, viewPath: "docs/diagrams/x.view.yaml" })).code, "INVALID_INPUT");
 });
 
+test("F4-3: a docs page or view file that is a named pipe never stalls the extension", { skip: process.platform === "win32" && "named pipes (FIFOs) do not exist on Windows" }, async () => {
+    const mkfifo = (ws, rel) => {
+        mkdirSync(dirname(join(ws, rel)), { recursive: true });
+        const r = spawnSync("mkfifo", [join(ws, rel)]);
+        assert.equal(r.status, 0, `mkfifo ${rel}: ${r.stderr}`);
+    };
+
+    // docs/architecture.md is a FIFO: the image is published, the docs update reports the problem.
+    const ws = workspace();
+    mkfifo(ws, "docs/architecture.md");
+    const h = await open(ws);
+    await submit(h, "prod");
+    let started = Date.now();
+    const pub = await h.call("publish_diagram", { expectedRevision: 1, updateDocs: true });
+    assert.ok(Date.now() - started < 1000, "the docs page was not waited on");
+    assert.equal(pub.ok, true, pub.message);
+    assert.equal(pub.docsStatus, "missing_or_ambiguous");
+    assert.equal(sha256(read(ws, "docs/diagrams/checkout-prod.svg")), pub.svgSha256);
+
+    // The view file is a FIFO at submission: refused at once.
+    const ws2 = workspace();
+    mkfifo(ws2, PROD_FILE);
+    const h2 = await open(ws2);
+    started = Date.now();
+    const res = await submit(h2, "prod");
+    assert.ok(Date.now() - started < 1000, "the view file was not waited on");
+    assertRejected(res, "FILE_READ_FAILED");
+    assert.match(res.message, /not a regular file/);
+});
+
+test("F6-1/F6-3: a docs link that leaves the workspace creates nothing outside; a missing docs folder is created", async (t) => {
+    const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-vf-out-")));
+    temps.push(outside);
+    const ws = workspace();
+    try {
+        symlinkSync(outside, join(ws, "docs"), process.platform === "win32" ? "junction" : "dir");
+    } catch (err) {
+        t.skip(`cannot create links here: ${err.code}`);
+        return;
+    }
+    const h = await open(ws);
+    const sub = await submit(h, "prod");
+    assert.equal(sub.ok, true, sub.message);
+    assert.equal((await h.call("publish_diagram", { expectedRevision: 1 })).code, "PATH_OUTSIDE_WORKSPACE");
+    assert.equal((await h.call("publish_diagram", { expectedRevision: 1, target: "docs/diagrams/deep/er/x.svg" })).code, "PATH_OUTSIDE_WORKSPACE");
+    assert.equal((await h.call("save_view", { expectedRevision: 1 })).code, "PATH_OUTSIDE_WORKSPACE");
+    assert.deepEqual(readdirSync(outside), [], "no diagrams folder was created outside the workspace");
+
+    // Without any docs folder, publishing creates docs/diagrams/ (and a nested target folder) as before.
+    const ws2 = workspace();
+    const h2 = await open(ws2);
+    await submit(h2, "prod");
+    const pub = await h2.call("publish_diagram", { expectedRevision: 1, target: "docs/diagrams/nested/checkout.svg" });
+    assert.equal(pub.ok, true, pub.message);
+    assert.equal(sha256(read(ws2, "docs/diagrams/nested/checkout.svg")), pub.svgSha256);
+    assert.ok(existsSync(join(ws2, PROD_FILE)), "the view file is written at its default path");
+});
+
 test("C3-23: concurrent saves and publishes leave one consistent pair", async () => {
     const ws = workspace();
     const h = await open(ws);
@@ -729,10 +788,12 @@ test("C3-30: a file owned by another release and profile is never loaded or over
     put(ws2, rel, read(ws, rel));
     const before2 = stamp(ws2, rel);
     assert.equal((await mid.call("save_view", { expectedRevision: 1 })).code, "VIEW_FILE_OWNER_MISMATCH");
+    // V1-2 (v4): the publish is refused before anything is written.
     const pub = await mid.call("publish_diagram", { expectedRevision: 1 });
-    assert.equal(pub.ok, true);
-    assert.equal(pub.viewFileStatus, "write_failed");
-    assert.match(pub.viewFileMessage, /belongs to release a-b/);
+    assert.equal(pub.ok, false);
+    assert.equal(pub.code, "VIEW_FILE_OWNER_MISMATCH");
+    assert.match(pub.message, /belongs to release a-b.*Nothing was published\.$/);
+    assert.ok(!existsSync(join(ws2, "docs/diagrams/a-b-c.svg")), "no image was written");
     assert.deepEqual(stamp(ws2, rel), before2);
 
     // A hand-written file without diagram loads for either pair and gains the block when saved.
@@ -758,8 +819,11 @@ test("C3-31: a file from a newer version is never overwritten", async () => {
     put(ws, PROD_FILE, fixture("schema-2"));
     const before = stamp(ws, PROD_FILE);
     assert.equal((await h.call("save_view", { expectedRevision: 1 })).code, "VIEW_FILE_SCHEMA_UNSUPPORTED");
+    // V1-3 (v4): the publish is refused, and neither the image nor the view file is written.
     const pub = await h.call("publish_diagram", { expectedRevision: 1 });
-    assert.equal(pub.viewFileStatus, "write_failed");
+    assert.equal(pub.ok, false);
+    assert.equal(pub.code, "VIEW_FILE_SCHEMA_UNSUPPORTED");
+    assert.ok(!existsSync(join(ws, "docs/diagrams/checkout-prod.svg")), "no image was written");
     assert.deepEqual(stamp(ws, PROD_FILE), before);
 
     const fresh = await open(ws);
@@ -807,4 +871,158 @@ test("C3-32: the panel state's viewFile has the documented fields and values", a
     s = viewOf(h);
     assert.deepEqual(s, { path: PROD_FILE, source: "file", exists: true, last: { action: "saved", revision: 4, status: "written" }, problem: null, unsaved: false });
     assert.equal(viewFilePath(PROD), PROD_FILE);
+});
+
+// --- v4: the overwrite guard (P2-1, P2-2) ------------------------------------------
+
+test("V1-1: a publish that would replace another pair's image is refused before anything is written", async () => {
+    const ws = workspace();
+    const a = await open(ws);
+    const b = await open(ws);
+    // Both canvases have their submission before either publishes, so neither loaded a view file.
+    assert.equal((await a.call("submit_manifests", { contractPath: pairSubmission(ws, "a-b", "c") })).ok, true);
+    assert.equal((await b.call("submit_manifests", { contractPath: pairSubmission(ws, "a", "b-c") })).ok, true);
+
+    const first = await a.call("publish_diagram", { expectedRevision: 1 });
+    assert.equal(first.viewFileStatus, "written");
+    const svg = "docs/diagrams/a-b-c.svg";
+    const view = "docs/diagrams/a-b-c.view.yaml";
+    const before = { svg: stamp(ws, svg), view: stamp(ws, view) };
+
+    const second = await b.call("publish_diagram", { expectedRevision: 1 });
+    assert.equal(second.ok, false);
+    assert.equal(second.code, "VIEW_FILE_OWNER_MISMATCH");
+    assert.ok(second.message.includes("release a-b, profile c") && second.message.includes("release a, profile b-c"), second.message);
+    assert.match(second.message, /Nothing was published\.$/);
+    assert.equal(second.state, "ready");
+    assert.equal(second.revision, 1);
+    assert.deepEqual(stamp(ws, svg), before.svg, "the first diagram's image is untouched");
+    assert.equal(sha256(read(ws, svg)), first.svgSha256);
+    assert.deepEqual(stamp(ws, view), before.view);
+    assert.equal(b.instance.lastPublish, null);
+    assert.equal(viewOf(b).problem.action, "published");
+    assert.equal(viewOf(b).problem.code, "VIEW_FILE_OWNER_MISMATCH");
+});
+
+test("V1-4/V1-5: a protected view file also refuses a custom target and leaves the docs page alone", async () => {
+    const docs = "# Architecture\n\n<!-- helm-architecture:checkout-prod:start -->\nold\n<!-- helm-architecture:checkout-prod:end -->\n";
+    const ws = workspace({ "docs/architecture.md": docs });
+    const h = await open(ws);
+    await submit(h, "prod");
+    put(ws, PROD_FILE, fixture("wrong-owner"));
+    const before = { view: stamp(ws, PROD_FILE), docs: stamp(ws, "docs/architecture.md") };
+    const res = await h.call("publish_diagram", { expectedRevision: 1, target: "docs/diagrams/custom/checkout.svg", updateDocs: true });
+    assert.equal(res.code, "VIEW_FILE_OWNER_MISMATCH");
+    assert.ok(!existsSync(join(ws, "docs/diagrams/custom/checkout.svg")), "the custom target was not written");
+    assert.deepEqual(stamp(ws, PROD_FILE), before.view);
+    assert.deepEqual(stamp(ws, "docs/architecture.md"), before.docs);
+});
+
+test("V2-1/V2-2: an oversized or unreadable view file is left alone", async (t) => {
+    const ws = workspace();
+    const h = await open(ws);
+    await submit(h, "prod");
+    put(ws, PROD_FILE, Buffer.concat([fixture("valid-minimal"), Buffer.from(`# ${"x".repeat(MAX_VIEW_FILE_BYTES)}\n`)]));
+    const big = stamp(ws, PROD_FILE);
+    const saved = await h.call("save_view", { expectedRevision: 1 });
+    assert.equal(saved.code, "LIMIT_EXCEEDED");
+    assert.match(saved.message, /It was left as it is\.$/);
+    assert.equal((await h.call("publish_diagram", { expectedRevision: 1 })).code, "LIMIT_EXCEEDED");
+    assert.deepEqual(stamp(ws, PROD_FILE), big);
+    assert.ok(!existsSync(join(ws, "docs/diagrams/checkout-prod.svg")));
+
+    if (process.platform === "win32" || process.getuid?.() === 0) {
+        t.diagnostic("the unreadable-file case needs POSIX permissions and a user other than root");
+        return;
+    }
+    put(ws, PROD_FILE, fixture("valid-lr-hidden"));
+    chmodSync(join(ws, PROD_FILE), 0o000);
+    try {
+        assert.equal((await h.call("save_view", { expectedRevision: 1 })).code, "FILE_READ_FAILED");
+        assert.equal((await h.call("publish_diagram", { expectedRevision: 1 })).code, "FILE_READ_FAILED");
+    } finally {
+        chmodSync(join(ws, PROD_FILE), 0o644);
+    }
+    assert.ok(read(ws, PROD_FILE).equals(fixture("valid-lr-hidden")));
+});
+
+test("V2-3: a newer version is recognized even where the strict parser fails (the review's bypass)", async () => {
+    const files = {
+        "anchor and alias": "schemaVersion: 2\nbase: &b {direction: LR}\nview: *b\n",
+        "broken YAML": "schemaVersion: 3\nview: [broken\n",
+        "duplicated key": "schemaVersion: 1\nschemaVersion: 2\nview: {}\n",
+        "tagged version": "schemaVersion: !!str 1\nview: {}\n",
+    };
+    for (const [label, content] of Object.entries(files)) {
+        const ws = workspace();
+        const h = await open(ws);
+        await submit(h, "prod");
+        put(ws, PROD_FILE, content); // created after the canvas loaded the submission
+        const before = stamp(ws, PROD_FILE);
+        assert.equal((await h.call("save_view", { expectedRevision: 1 })).code, "VIEW_FILE_SCHEMA_UNSUPPORTED", label);
+        assert.equal((await h.call("publish_diagram", { expectedRevision: 1 })).code, "VIEW_FILE_SCHEMA_UNSUPPORTED", label);
+        assert.deepEqual(stamp(ws, PROD_FILE), before, label);
+        assert.ok(!existsSync(join(ws, "docs/diagrams/checkout-prod.svg")), label);
+    }
+});
+
+test("V2-4/V2-5: the owner is read from damaged files too; damaged files without evidence stay replaceable", () => {
+    const check = (content) => assertReplaceable(Buffer.from(content), { path: PROD_FILE, owner: PROD });
+    const owner = (err) => err.code === "VIEW_FILE_OWNER_MISMATCH";
+    assert.throws(() => check("schemaVersion: 1\ndiagram:\n  release: other\n  profile: prod\nview: [broken\n"), owner);
+    assert.throws(() => check("diagram: {release: other, profile: prod}\nview: [broken\n"), owner);
+    assert.throws(() => check("schemaVersion: 1\ndiagram:\n  release: checkout\nview: {}\n"), owner, "a diagram block without a profile");
+    assert.throws(() => check("schemaVersion: 1\ndiagram: checkout\nview: {}\n"), owner, "a diagram that is not a mapping");
+    assert.throws(() => check("diagram:\n  release: checkout\n  profile: prod\n  release: other\nview: {}\n"), owner, "a repeated release");
+
+    // Replaceable, as in 1.1.0.
+    for (const content of [
+        "view: [broken\n",
+        "# just a comment\n",
+        "",
+        "schemaVersion: 1\nview: {}\n",
+        "schemaVersion: 1\ndiagram:\n  release: checkout\n  profile: prod\nview: [broken\n",
+        serializeViewFile({ ...PROD, view: LR_HIDDEN }).toString(),
+    ]) {
+        assert.doesNotThrow(() => check(content), JSON.stringify(content));
+    }
+    assert.throws(() => check(fixture("schema-2").toString()), (err) => err.code === "VIEW_FILE_SCHEMA_UNSUPPORTED");
+});
+
+test("V2-6: a view file that changes between the guard and the rename is never overwritten", async () => {
+    const ws = workspace();
+    const h = await open(ws);
+    await submit(h, "prod");
+    await h.call("set_view", { expectedRevision: 1, changes: { direction: "LR" } });
+    /** Makes the next rename attempt find `content` on disk, written by "someone else". */
+    const interfere = (content) => {
+        let once = true;
+        h.instance.hooks.beforeViewCommit = () => {
+            if (once) put(ws, PROD_FILE, content);
+            once = false;
+        };
+    };
+
+    // Created by someone else while saving, where there was no file.
+    interfere("created meanwhile\n");
+    assert.equal((await h.call("save_view", { expectedRevision: 2 })).code, "VIEW_FILE_CONFLICT");
+    assert.equal(read(ws, PROD_FILE).toString(), "created meanwhile\n");
+
+    // Edited by someone else while saving.
+    interfere("edited meanwhile\n");
+    assert.equal((await h.call("save_view", { expectedRevision: 2 })).code, "VIEW_FILE_CONFLICT");
+    assert.equal(read(ws, PROD_FILE).toString(), "edited meanwhile\n");
+
+    // During a publish the image is already written, so the conflict is reported as write_failed.
+    interfere("edited during publish\n");
+    const pub = await h.call("publish_diagram", { expectedRevision: 2 });
+    assert.equal(pub.ok, true);
+    assert.equal(pub.viewFileStatus, "write_failed");
+    assert.match(pub.viewFileMessage, /changed while it was being saved/);
+    assert.equal(read(ws, PROD_FILE).toString(), "edited during publish\n");
+
+    // Without interference the same save succeeds.
+    h.instance.hooks.beforeViewCommit = undefined;
+    assert.equal((await h.call("save_view", { expectedRevision: 2 })).viewFileStatus, "written");
+    assert.equal(parseOnDisk(ws, PROD_FILE).view.direction, "LR");
 });

@@ -1,6 +1,0 @@
-# Staging: Ingress entry point, all-internal dependencies, single replicas,
-# Trivy disabled, no persistence (emptyDir) -> no PVCs.
-trivy:
-  enabled: false
-persistence:
-  enabled: false

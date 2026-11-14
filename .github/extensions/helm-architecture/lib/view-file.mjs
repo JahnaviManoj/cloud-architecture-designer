@@ -227,41 +227,129 @@ export function parseViewFile(bytes, { path, extensionVersion = null, owner } = 
     return { view: normalized, diagram, generator };
 }
 
+// --- Overwrite guard -----------------------------------------------------------------
+//
+// Before an existing view file is replaced, its version and owner are found
+// without the strict parser, which rejects anchors, aliases, tags and duplicate
+// keys and so could not see the version of a newer file that uses them:
+//
+//   1. a permissive parse of the first YAML document, when it succeeds and its
+//      root is a mapping; otherwise
+//   2. a line scan for "schemaVersion:" and a "diagram:" block at column 0.
+//
+// The file is protected when any version found is not exactly the integer 1, or
+// when a diagram block names another release or profile, or names none that can
+// be read. Anything else, including a damaged file with no such evidence, may
+// be replaced.
+
 /**
- * What an existing file says about ownership, read before it is overwritten.
- * Best effort: anything that cannot be read this way is replaceable content.
- * @returns {{ schemaVersion: unknown, diagram: {release: string, profile: string}|null }}
+ * The versions and owner an existing file shows, from the permissive parse or the line scan.
+ * @returns {{ versions: {isOne: boolean, text: string}[], diagram: {releases: (string|null)[], profiles: (string|null)[]}|null }}
  */
-export function peekViewFile(bytes) {
-    try {
-        const fields = mapEntries(parseSyntax(bytes, "").root);
-        const version = fields.get("schemaVersion")?.value;
-        const d = fields.get("diagram")?.value;
-        let diagram = null;
-        if (isMap(d)) {
-            const m = mapEntries(d);
-            const release = m.get("release")?.value?.value;
-            const profile = m.get("profile")?.value?.value;
-            if (typeof release === "string" && typeof profile === "string") diagram = { release, profile };
-        }
-        return { schemaVersion: isScalar(version) ? version.value : undefined, diagram };
-    } catch {
-        return { schemaVersion: undefined, diagram: null };
-    }
+export function viewFileEvidence(bytes) {
+    let text = Buffer.from(bytes).toString("utf8"); // lossy on purpose: a damaged file is still scanned
+    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+    return looseEvidence(text) ?? scannedEvidence(text);
 }
 
 /**
- * Refuses to overwrite a file from a newer format or owned by another pair.
+ * Refuses to replace a file from another format version or owned by another pair.
+ * @param {Uint8Array} bytes the existing file
+ * @param {{ path: string, owner: {release: string, profile: string}, extensionVersion?: string|null }} options
  * @throws {CodedError} VIEW_FILE_SCHEMA_UNSUPPORTED or VIEW_FILE_OWNER_MISMATCH
  */
-export function assertOverwritable(bytes, { path, owner, extensionVersion = null }) {
-    const { schemaVersion, diagram } = peekViewFile(bytes);
-    if (typeof schemaVersion === "number" && schemaVersion > VIEW_FILE_SCHEMA_VERSION) {
-        throw unsupported(path, String(schemaVersion), extensionVersion, true);
+export function assertReplaceable(bytes, { path, owner, extensionVersion = null }) {
+    const { versions, diagram } = viewFileEvidence(bytes);
+    const other = versions.find((v) => !v.isOne);
+    if (other) throw unsupported(path, other.text, extensionVersion, true);
+    if (!diagram) return;
+    const { releases, profiles } = diagram;
+    if (!releases.length || !profiles.length || releases.includes(null) || profiles.includes(null)) {
+        throw new CodedError("VIEW_FILE_OWNER_MISMATCH",
+            `${path} has a diagram block that does not name its release and profile, so it may belong to another diagram. It was left as it is.`, {
+                hint: "Correct the diagram block, or move the file yourself, then save again.",
+            });
     }
-    if (diagram && (diagram.release !== owner.release || diagram.profile !== owner.profile)) {
-        throw ownerMismatch(path, diagram, owner, true);
+    const release = releases.find((r) => r !== owner.release) ?? owner.release;
+    const profile = profiles.find((p) => p !== owner.profile) ?? owner.profile;
+    if (release !== owner.release || profile !== owner.profile) throw ownerMismatch(path, { release, profile }, owner, true);
+}
+
+/** The error for a view file that changed between the guard and the rename. */
+export function viewFileConflict(path) {
+    return new CodedError("VIEW_FILE_CONFLICT", `${path} changed while it was being saved; nothing was written.`, {
+        hint: "Check the file, then save again.",
+    });
+}
+
+/** Step 1: a permissive parse. Returns null when it fails or the root is not a mapping. */
+function looseEvidence(text) {
+    let doc;
+    try {
+        // Aliases are never resolved here (no toJS), so they cannot expand.
+        const composer = new Composer({ version: "1.2", schema: "core", uniqueKeys: false, strict: false, prettyErrors: false });
+        doc = [...composer.compose(new Parser().parse(text), true)][0];
+    } catch {
+        return null;
     }
+    if (!doc || doc.errors.length || !isMap(doc.contents)) return null;
+    const versions = [];
+    let diagram = null;
+    for (const pair of doc.contents.items) {
+        const key = isScalar(pair.key) ? String(pair.key.value) : null;
+        if (key === "schemaVersion") {
+            const v = pair.value;
+            const isOne = isScalar(v) && !v.tag && v.value === VIEW_FILE_SCHEMA_VERSION && /^\+?[0-9]+$/.test(String(v.source));
+            versions.push({ isOne, text: isScalar(v) ? String(v.source ?? v.value) : describeScalar(v) });
+        } else if (key === "diagram") {
+            diagram ??= { releases: [], profiles: [] };
+            if (!isMap(pair.value)) {
+                diagram.releases.push(null);
+                continue;
+            }
+            for (const item of pair.value.items) {
+                const name = isScalar(item.key) ? String(item.key.value) : null;
+                const value = isScalar(item.value) && !item.value.tag && typeof item.value.value === "string" ? item.value.value : null;
+                if (name === "release") diagram.releases.push(value);
+                if (name === "profile") diagram.profiles.push(value);
+            }
+        }
+    }
+    return { versions, diagram };
+}
+
+/** Step 2: a line scan, for a file the permissive parse cannot read. */
+function scannedEvidence(text) {
+    const stripComment = (s) => s.replace(/(^|\s)#.*$/, "").trim();
+    const unquote = (s) => s.replace(/^(["'])(.*)\1$/, "$2");
+    const versions = [];
+    let diagram = null;
+    let inDiagram = false;
+    for (const line of text.split(/\r\n|\n|\r/)) {
+        // Any key at column 0 ends a diagram block; blank lines and comments do not.
+        if (/^[^\s#]/.test(line)) inDiagram = false;
+        let m;
+        if ((m = /^schemaVersion\s*:(.*)$/.exec(line))) {
+            const value = stripComment(m[1]);
+            versions.push({ isOne: value === "1", text: value || "empty" });
+        } else if ((m = /^diagram\s*:(.*)$/.exec(line))) {
+            diagram ??= { releases: [], profiles: [] };
+            const rest = stripComment(m[1]);
+            if (!rest) {
+                inDiagram = true;
+            } else {
+                // Flow form: diagram: {release: x, profile: y}. Anything else names no owner.
+                const release = /[{,]\s*release\s*:\s*([^,}]*)/.exec(rest);
+                const profile = /[{,]\s*profile\s*:\s*([^,}]*)/.exec(rest);
+                diagram.releases.push(release ? unquote(release[1].trim()) || null : null);
+                diagram.profiles.push(profile ? unquote(profile[1].trim()) || null : null);
+            }
+        } else if (inDiagram && (m = /^\s+(release|profile)\s*:(.*)$/.exec(line))) {
+            const value = unquote(stripComment(m[2])) || null;
+            (m[1] === "release" ? diagram.releases : diagram.profiles).push(value);
+        }
+    }
+    return { versions, diagram };
 }
 
 /**

@@ -2,8 +2,9 @@
 // optionally replace one marked section of docs/architecture.md.
 //
 //   - targets are workspace-relative, below docs/diagrams/, ending in .svg
-//   - the destination directory is created if needed and checked after
-//     resolving links: it must still be below the workspace's docs/diagrams/
+//   - the destination directory is created if needed, one folder at a time,
+//     each checked after resolving links: it must still be below the
+//     workspace's docs/diagrams/, and nothing is created outside it
 //   - files are written to a temporary file in the same directory, flushed,
 //     checked by the caller (beforeCommit) right before each rename attempt,
 //     then renamed into place
@@ -15,12 +16,12 @@
 
 import { randomBytes } from "node:crypto";
 import {
-    closeSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeSync,
+    closeSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CodedError } from "./worker-jobs.mjs";
-import { isInside, realWorkspaceRoot } from "./paths.mjs";
+import { READ_FLAGS, ensureDirInside, isInside, isRegularFile, realWorkspaceRoot } from "./paths.mjs";
 import { isPrintable, safeText } from "./diagnostics.mjs";
 
 export const DIAGRAMS_DIR = ["docs", "diagrams"];
@@ -138,31 +139,31 @@ export async function writeAtomic(dir, name, bytes, { beforeCommit, rename = ren
 }
 
 /**
- * Creates (if needed) the directory for `segments` and checks it is still
- * below the workspace's docs/diagrams/ after resolving links. Returns its canonical path.
+ * Creates (if needed) the directory for `segments`, one folder at a time, and
+ * checks every folder after resolving links: docs/diagrams/ must be inside the
+ * workspace, and every folder below it inside docs/diagrams/. Nothing is created
+ * outside. Returns its canonical path.
  */
 export function prepareDiagramDir(workspaceRoot, segments) {
     const root = realWorkspaceRoot(workspaceRoot);
-    const dir = join(root, ...segments.slice(0, -1));
-    try {
-        mkdirSync(dir, { recursive: true });
-    } catch {
-        throw new CodedError("WRITE_FAILED", `The folder ${segments.slice(0, -1).join("/")} could not be created.`);
-    }
-    const realDir = realpathSync.native(dir);
-    const realDiagrams = realpathSync.native(join(root, ...DIAGRAMS_DIR));
-    if (!isInside(root, realDiagrams) || !isInside(realDiagrams, realDir)) {
-        throw new CodedError("PATH_OUTSIDE_WORKSPACE", "The target folder resolves outside the workspace's docs/diagrams/; nothing was written.");
-    }
+    const folders = segments.slice(0, -1);
+    const errors = {
+        outside: () => new CodedError("PATH_OUTSIDE_WORKSPACE", "The target folder resolves outside the workspace's docs/diagrams/; nothing was written."),
+        failed: () => new CodedError("WRITE_FAILED", `The folder ${folders.join("/")} could not be created.`),
+    };
+    const realDiagrams = ensureDirInside(root, DIAGRAMS_DIR, errors);
+    const realDir = ensureDirInside(realDiagrams, folders.slice(DIAGRAMS_DIR.length), errors);
     return { root, realDir };
 }
 
 // --- docs/architecture.md ----------------------------------------------------------
 
 function readDocs(path) {
+    // Checked before opening, and opened without blocking: a FIFO must not stall the extension.
+    if (!isRegularFile(path)) return null;
     let fd;
     try {
-        fd = openSync(path, "r");
+        fd = openSync(path, READ_FLAGS);
     } catch {
         return null;
     }

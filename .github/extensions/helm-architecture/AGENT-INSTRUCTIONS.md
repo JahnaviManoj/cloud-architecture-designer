@@ -92,7 +92,7 @@ The view (`groupBy`, `direction`, `hiddenKinds`) is kept in `docs/diagrams/<rele
   - `publish_diagram` writes the image, then the view file. Report `viewFileStatus`; `write_failed` or `cancelled` means the image is new and the view file is not, so tell the user and publish again.
   - `save_view` with the latest `revision` keeps the view without publishing.
   - `set_view` never writes the file.
-- If a submission fails with a `VIEW_FILE_…` code, report the file and the problem and stop. Do not delete or rewrite the view file unless the user asks.
+- If a submission fails with a `VIEW_FILE_…` code, or `publish_diagram` or `save_view` is refused because the existing view file is protected (`VIEW_FILE_…`, `FILE_READ_FAILED` or `LIMIT_EXCEEDED`; a refused publish writes nothing), report the file and the problem and stop. Do not delete or rewrite the view file unless the user asks.
 
 To refresh a diagram:
 

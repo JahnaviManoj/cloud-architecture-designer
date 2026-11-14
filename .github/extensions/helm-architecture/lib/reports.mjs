@@ -7,14 +7,15 @@
 // through a temporary file and an atomic rename, and are deleted, with the
 // directory, when the instance closes.
 //
-// The directory is checked after creation: if any part of the path is a link
-// that leads outside the workspace, nothing is written.
+// The directory is created one folder at a time, each checked after resolving
+// links: if any part of the path is a link that leads outside the workspace,
+// nothing is created there and nothing is written.
 
 import { randomBytes } from "node:crypto";
 import { mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CodedError } from "./worker-jobs.mjs";
-import { displayPath, isInside, realWorkspaceRoot } from "./paths.mjs";
+import { displayPath, ensureDirInside, isInside, realWorkspaceRoot } from "./paths.mjs";
 
 export const REPORTS_SUBDIR = [".cache", "helm-architecture", "reports"];
 /** Upper bound for one report file. Graph limits keep real reports far below it. */
@@ -40,11 +41,10 @@ export class ReportStore {
     #ensureDir() {
         if (this.#dir) return this.#dir;
         const root = realWorkspaceRoot(this.#workspaceRoot);
-        const parent = join(root, ...REPORTS_SUBDIR);
-        mkdirSync(parent, { recursive: true });
-        if (!isInside(root, realpathSync.native(parent))) {
-            throw new CodedError("WRITE_FAILED", "The report directory resolves outside the workspace; no report was written.");
-        }
+        const parent = ensureDirInside(root, REPORTS_SUBDIR, {
+            outside: () => new CodedError("WRITE_FAILED", "The report directory resolves outside the workspace; no report was written."),
+            failed: () => new CodedError("WRITE_FAILED", "A report file could not be written to the workspace cache."),
+        });
         // A fresh, unpredictable name: mkdir fails rather than reuse anything that already exists.
         const dir = join(parent, randomBytes(6).toString("hex"));
         mkdirSync(dir);

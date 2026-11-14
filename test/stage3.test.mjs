@@ -6,16 +6,20 @@
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { request } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+    cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
 import { PANEL_ACTIONS, refreshPrompt } from "../.github/extensions/helm-architecture/lib/instance.mjs";
-import { MAX_SUBMIT_RESPONSE_BYTES } from "../.github/extensions/helm-architecture/lib/ingest.mjs";
+import { MAX_SUBMIT_RESPONSE_BYTES, ParseJobs } from "../.github/extensions/helm-architecture/lib/ingest.mjs";
+import { WorkerJobs } from "../.github/extensions/helm-architecture/lib/worker-jobs.mjs";
 import { MAX_DETAIL_RESPONSE_BYTES, PAGE_SIZE } from "../.github/extensions/helm-architecture/lib/inspect.mjs";
 import { edgeId } from "../.github/extensions/helm-architecture/lib/graph.mjs";
 
@@ -229,6 +233,91 @@ test("an older overlapping submission is superseded; the newest one is installed
     assert.equal(s.renderId, b.renderId);
     assert.equal(s.revision, 1);
     assert.equal(s.snapshot.provenance.profile, "prod");
+    // W5-3: merged from stage 1, the superseded submission installed no snapshot of its own.
+    assert.equal(h.instance.snapshots.size, 1);
+});
+
+// --- Worker jobs (W5) --------------------------------------------------------------------------
+
+/** A worker that echoes its payload, spins forever on "spin" and exits on "exit". */
+const TEST_WORKER = `import { parentPort } from "node:worker_threads";
+parentPort.on("message", ({ id, payload }) => {
+    if (payload === "spin") for (;;) {}
+    if (payload === "exit") process.exit(1);
+    parentPort.postMessage({ id, ok: true, result: payload });
+});
+`;
+
+/** The real parse worker, except that a manifest containing STALL_THIS_PARSE blocks its thread forever. */
+const PARSE_WORKER_HREF = new URL("../.github/extensions/helm-architecture/lib/parse-worker.mjs", import.meta.url).href;
+const STALLING_PARSE_WORKER = `import { parentPort } from "node:worker_threads";
+const on = parentPort.on.bind(parentPort);
+let real;
+parentPort.on = (event, fn) => { if (event === "message") real = fn; else on(event, fn); return parentPort; };
+await import(${JSON.stringify(PARSE_WORKER_HREF)});
+parentPort.on = on;
+on("message", (message) => {
+    if (Buffer.from(message.payload.bytes).toString("utf8").includes("STALL_THIS_PARSE")) for (;;) {}
+    real(message);
+});
+`;
+
+function writeWorker(source) {
+    const file = join(tempWorkspace(), "worker.mjs");
+    writeFileSync(file, source);
+    return pathToFileURL(file);
+}
+
+test("W5-1: a stuck or crashed job fails alone; queued jobs run on a fresh worker", async () => {
+    const jobs = new WorkerJobs({
+        workerUrl: writeWorker(TEST_WORKER), timeoutMs: 1500,
+        timeoutCode: "TEST_TIMEOUT", timeoutMessage: (ms) => `over ${ms} ms`, crashCode: "TEST_CRASH", label: "test",
+    });
+    try {
+        // A blocks its worker's thread; B waits in the queue, and its timer has not started.
+        const a = jobs.run("spin");
+        const b = jobs.run("b");
+        assert.equal(jobs.activeJobs, 2);
+        await assert.rejects(a, { code: "TEST_TIMEOUT" });
+        assert.equal(await b, "b", "the queued job ran on a fresh worker");
+
+        // A retry right after a timeout succeeds.
+        assert.equal(await jobs.run("again"), "again");
+
+        // A crash fails only the running job.
+        const c = jobs.run("exit");
+        const d = jobs.run("d");
+        await assert.rejects(c, { code: "TEST_CRASH" });
+        assert.equal(await d, "d");
+
+        // Dispose cancels the running job and every queued one.
+        const settled = Promise.allSettled([jobs.run("spin"), jobs.run("f")]);
+        await jobs.dispose();
+        for (const r of await settled) assert.equal(r.reason?.code, "CANCELLED");
+        assert.equal(jobs.activeJobs, 0);
+        assert.equal(jobs.workerRunning, false);
+        await assert.rejects(jobs.run("late"), { code: "CANCELLED" });
+    } finally {
+        await jobs.dispose();
+    }
+});
+
+test("W5-2: a stalled older submission does not fail the newer one", async () => {
+    const ws = tempWorkspace();
+    const h = await open(ws);
+    await h.instance.parseJobs.dispose();
+    h.instance.parseJobs = new ParseJobs({ timeoutMs: 1500, workerUrl: writeWorker(STALLING_PARSE_WORKER) });
+
+    const prod = readFileSync(join(ROOT, FIX, "rendered", "prod", "manifests.yaml"), "utf8");
+    const stalled = writeSubmission(ws, "stalled", `# STALL_THIS_PARSE\n${prod}`);
+    const fresh = writeSubmission(ws, "fresh", prod);
+    const [older, newer] = await Promise.all([submit(h, stalled), submit(h, fresh)]);
+    assert.equal(older.code, "SUPERSEDED");
+    assert.equal(newer.ok, true, `${newer.code}: ${newer.message}`);
+    assert.equal(newer.revision, 1);
+    assert.equal(newer.counts.nodes, 5);
+    assert.equal(h.instance.activeRenderId, newer.renderId);
+    assert.equal(h.instance.snapshots.size, 1);
 });
 
 // --- inspect_graph -----------------------------------------------------------------------------
@@ -652,11 +741,75 @@ test("report files are not written through a link that leaves the workspace", as
     assert.equal(r.ok, true);
     assert.equal(r.detailsPath, undefined);
     assert.equal(r.detailsError, "WRITE_FAILED");
-    assert.deepEqual(readdirSync(outside).filter((f) => f !== "helm-architecture"), []);
-    assert.ok(!existsSync(join(outside, "helm-architecture", "reports")) || readdirSync(join(outside, "helm-architecture", "reports")).length === 0);
+    // F6-2: folders are created one level at a time, so not even helm-architecture/ appears outside.
+    assert.deepEqual(readdirSync(outside), []);
 });
 
 // --- Isolation, cleanup and hygiene ---------------------------------------------------------------
+
+/** A temporary workspace with the rendered fixtures under r/<case>/. */
+function fixtureWorkspace() {
+    const ws = tempWorkspace();
+    cpSync(join(ROOT, FIX, "rendered"), join(ws, "r"), { recursive: true });
+    return ws;
+}
+
+test("using the canvas leaves the user's own .github/copilot-instructions.md alone", async () => {
+    const ws = fixtureWorkspace();
+    const file = join(ws, ".github", "copilot-instructions.md");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "Prefer small pull requests.\n");
+    const before = { bytes: readFileSync(file), mtimeMs: statSync(file).mtimeMs };
+
+    const h = await open(ws);
+    const r = await submit(h, "r/prod/contract.json");
+    assert.equal(r.ok, true, r.message);
+    const v = await h.call("set_view", { expectedRevision: r.revision, changes: { hiddenKinds: ["Secret"] } });
+    assert.equal((await h.call("save_view", { expectedRevision: v.revision })).ok, true);
+    assert.equal((await h.call("publish_diagram", { expectedRevision: v.revision, updateDocs: true })).ok, true);
+    await h.canvas.options.onClose(h.ctx);
+
+    assert.ok(readFileSync(file).equals(before.bytes), "the instructions file has the same bytes");
+    assert.equal(statSync(file).mtimeMs, before.mtimeMs, "and was not rewritten");
+    assert.deepEqual(readdirSync(join(ws, ".github")), ["copilot-instructions.md"], "nothing was added beside it");
+});
+
+test("the extension writes nothing to stdout, which belongs to the SDK's JSON-RPC connection", () => {
+    // Run in a child process, so that the test runner's own output cannot mix in: its stdout must stay empty.
+    const ws = fixtureWorkspace();
+    const canvasHref = new URL("../.github/extensions/helm-architecture/lib/canvas.mjs", import.meta.url).href;
+    const script = `
+import { createCanvasOptions } from ${JSON.stringify(canvasHref)};
+const fail = (what, r) => { process.stderr.write(what + ": " + JSON.stringify(r) + "\\n"); process.exit(1); };
+const c = createCanvasOptions();
+const ctx = { instanceId: "stdout-check", session: { workingDirectory: process.env.HELM_ARCH_TEST_WS } };
+await c.options.open(ctx);
+const call = async (name, input) => {
+    const r = await c.options.actions.find((a) => a.name === name).handler({ ...ctx, input });
+    if (!r.ok) fail(name, r);
+    return r;
+};
+const a = await call("submit_manifests", { contractPath: "r/staging/contract.json" });
+const b = await call("submit_manifests", { contractPath: "r/prod/contract.json" });
+await call("inspect_graph", { renderId: b.renderId });
+const v = await call("set_view", { expectedRevision: b.revision, changes: { direction: "LR" } });
+await call("compare_snapshots", { baseRenderId: a.renderId, targetRenderId: b.renderId });
+await call("save_view", { expectedRevision: v.revision });
+await call("publish_diagram", { expectedRevision: v.revision });
+await c.options.onClose(ctx);
+await c.closeAll();
+process.stderr.write("all six actions ran\\n");
+`;
+    // A script file, not -e: workers inherit the parent's execArgv, and an inherited -e would break them.
+    const file = join(tempWorkspace(), "stdout-check.mjs");
+    writeFileSync(file, script);
+    const r = spawnSync(process.execPath, [file], {
+        env: { ...process.env, HELM_ARCH_TEST_WS: ws }, encoding: "utf8", timeout: 60_000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /all six actions ran/);
+    assert.equal(r.stdout, "", "nothing was written to stdout");
+});
 
 test("two instances are isolated; closing one leaves the other running", async () => {
     const c = createCanvasOptions();

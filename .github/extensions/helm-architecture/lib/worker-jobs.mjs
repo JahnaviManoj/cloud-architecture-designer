@@ -21,16 +21,22 @@ export class CodedError extends Error {
 }
 
 /**
- * One worker per owner. Jobs share the worker; a timeout or dispose terminates
- * it, fails the jobs in flight and lets the next job start a fresh worker.
+ * One worker per owner, running one job at a time. Jobs wait in a queue in the
+ * extension thread and are posted to the worker only when the previous job has
+ * settled, so a job's timer measures its own work, not time spent waiting.
  *
- * Every job remembers the worker it was posted to. A worker's message, error
- * and exit events settle only that worker's jobs, so a retired worker that
- * finishes terminating late can never fail jobs running on its replacement.
+ * A timeout or crash fails only the running job: the worker is terminated and
+ * the next queued job starts a fresh one. Dispose fails the running job and
+ * every queued one.
+ *
+ * The running job remembers the worker it was posted to. A worker's message,
+ * error and exit events settle only a job on that worker, so a retired worker
+ * that finishes terminating late can never fail a job on its replacement.
  */
 export class WorkerJobs {
     #worker = null;
-    #pending = new Map();
+    #running = null; // { id, worker, resolve, reject, timer }
+    #queue = []; // { payload, transferList, resolve, reject }
     #nextId = 1;
     #disposed = false;
     #options;
@@ -49,8 +55,9 @@ export class WorkerJobs {
         this.#options = options;
     }
 
+    /** The running job plus the queued ones. */
     get activeJobs() {
-        return this.#pending.size;
+        return this.#queue.length + (this.#running ? 1 : 0);
     }
 
     get workerRunning() {
@@ -59,24 +66,61 @@ export class WorkerJobs {
 
     run(payload, transferList = []) {
         if (this.#disposed) return Promise.reject(new CodedError("CANCELLED", "The canvas instance was closed."));
-        const worker = this.#ensureWorker();
-        const id = this.#nextId++;
-        const { timeoutMs, timeoutCode, timeoutMessage } = this.#options;
         return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => {
-                // The worker is stuck: everything on it fails, and the next job gets a fresh one.
-                this.#failAll(new CodedError(timeoutCode, timeoutMessage(timeoutMs)), worker);
-                this.#stopWorker(worker);
-            }, timeoutMs);
-            this.#pending.set(id, { resolve, reject, timer, worker });
-            worker.postMessage({ id, payload }, transferList);
+            this.#queue.push({ payload, transferList, resolve, reject });
+            this.#startNext();
         });
     }
 
     async dispose() {
         this.#disposed = true;
-        this.#failAll(new CodedError("CANCELLED", "The canvas instance was closed."));
+        const cancelled = new CodedError("CANCELLED", "The canvas instance was closed.");
+        if (this.#running) this.#settle(this.#running, { error: cancelled });
+        for (const job of this.#queue.splice(0)) job.reject(cancelled);
         await this.#stopWorker(this.#worker);
+    }
+
+    /** Posts the next queued job, unless one is running. */
+    #startNext() {
+        if (this.#running || this.#disposed || this.#queue.length === 0) return;
+        const { payload, transferList, resolve, reject } = this.#queue.shift();
+        let worker;
+        try {
+            worker = this.#ensureWorker();
+        } catch {
+            reject(new CodedError(this.#options.crashCode, `The ${this.#options.label} worker could not be started.`));
+            this.#startNext();
+            return;
+        }
+        const { timeoutMs, timeoutCode, timeoutMessage } = this.#options;
+        const job = { id: this.#nextId++, worker, resolve, reject, timer: null };
+        job.timer = setTimeout(() => {
+            // This job is stuck: it fails alone. Its worker is retired first (synchronously),
+            // so the next job, started by #settle, gets a fresh one.
+            this.#stopWorker(worker);
+            this.#settle(job, { error: new CodedError(timeoutCode, timeoutMessage(timeoutMs)) });
+        }, timeoutMs);
+        this.#running = job;
+        try {
+            worker.postMessage({ id: job.id, payload }, transferList);
+        } catch {
+            this.#settle(job, { error: new CodedError(this.#options.crashCode, `The ${this.#options.label} job could not be sent to its worker.`) });
+        }
+    }
+
+    /** Settles the running job, if it is still `job`, then starts the next one. */
+    #settle(job, { result, error }) {
+        if (this.#running !== job) return;
+        this.#running = null;
+        clearTimeout(job.timer);
+        if (error) job.reject(error);
+        else job.resolve(result);
+        this.#startNext();
+    }
+
+    /** The running job, if it was posted to `worker`. */
+    #runningOn(worker) {
+        return this.#running?.worker === worker ? this.#running : null;
     }
 
     #ensureWorker() {
@@ -84,16 +128,14 @@ export class WorkerJobs {
         const { workerUrl, crashCode, label, resourceLimits } = this.#options;
         const worker = new Worker(workerUrl, resourceLimits ? { resourceLimits } : undefined);
         worker.on("message", ({ id, ok, result, error }) => {
-            const job = this.#pending.get(id);
-            if (!job || job.worker !== worker) return;
-            this.#pending.delete(id);
-            clearTimeout(job.timer);
-            if (ok) job.resolve(result);
-            else job.reject(new CodedError(
+            const job = this.#runningOn(worker);
+            if (!job || job.id !== id) return;
+            if (ok) this.#settle(job, { result });
+            else this.#settle(job, { error: new CodedError(
                 error?.code ?? crashCode,
                 error?.message ?? `The ${label} worker reported an unknown failure.`,
                 { diagnostics: error?.diagnostics },
-            ));
+            ) });
         });
         worker.on("error", (err) => {
             let failure;
@@ -104,25 +146,18 @@ export class WorkerJobs {
             } else {
                 failure = new CodedError(crashCode, `The ${label} worker stopped unexpectedly.`);
             }
-            this.#failAll(failure, worker);
+            // Cleared first, so the next job starts a fresh worker.
             if (this.#worker === worker) this.#worker = null;
+            const job = this.#runningOn(worker);
+            if (job) this.#settle(job, { error: failure });
         });
         worker.on("exit", () => {
             if (this.#worker === worker) this.#worker = null;
-            this.#failAll(new CodedError(crashCode, `The ${label} worker exited.`), worker);
+            const job = this.#runningOn(worker);
+            if (job) this.#settle(job, { error: new CodedError(crashCode, `The ${label} worker exited.`) });
         });
         this.#worker = worker;
         return worker;
-    }
-
-    /** Rejects the jobs posted to `worker`, or every job when no worker is given. */
-    #failAll(error, worker) {
-        for (const [id, job] of this.#pending) {
-            if (worker && job.worker !== worker) continue;
-            this.#pending.delete(id);
-            clearTimeout(job.timer);
-            job.reject(error);
-        }
     }
 
     /** Terminates `worker`; the next job starts a fresh one if it was the current worker. */

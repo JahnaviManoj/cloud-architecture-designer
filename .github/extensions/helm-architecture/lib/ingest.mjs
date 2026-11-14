@@ -99,7 +99,8 @@ export async function ingestSubmission({
     });
     const { graph } = parsed;
 
-    const diagnostics = sortDiagnostics([...parsed.diagnostics, ...graph.diagnostics]);
+    // contract.notices: an ignored retired field, such as a manifestSha256 from a v2-era contract.
+    const diagnostics = sortDiagnostics([...contract.notices, ...parsed.diagnostics, ...graph.diagnostics]);
     return {
         renderId,
         receivedAt: now().toISOString(),

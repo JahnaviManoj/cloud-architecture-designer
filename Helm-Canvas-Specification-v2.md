@@ -1,5 +1,7 @@
 # Helm architecture canvas specification v2
 
+> **Notice:** Release 1.1.0 and later do not use `manifestSha256`. New contracts omit it; contracts that still contain it are accepted and the field is ignored. See `Helm-Canvas-Specification-v4.md`.
+
 **Document version** 2.0  
 **Contract schema version** 1  
 **Status** Ready for implementation. Runtime acceptance tests are pending.  
