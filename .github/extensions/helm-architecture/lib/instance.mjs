@@ -22,9 +22,10 @@ import { join } from "node:path";
 import { startInstanceServer } from "./server.mjs";
 import { panelAssetProvider } from "./panel-assets.mjs";
 import {
-    validateClearSelectionInput, validateCompareInput, validateInspectInput, validatePublishInput, validateSaveViewInput,
-    validateSetViewInput,
+    validateClearSelectionInput, validateCompareInput, validateCreateRequestInput, validateInspectInput, validatePublishInput,
+    validateReportInput, validateRequestIdInput, validateSaveViewInput, validateSetViewInput,
 } from "./action-inputs.mjs";
+import { RequestStore, chatText } from "./requests.mjs";
 import { RenderJobs, assembleSvg } from "./renderer.mjs";
 import {
     DEFAULT_LIMITS, ParseJobs, fitResponse, ingestSubmission, snapshotSummary, submissionResponseFields,
@@ -59,9 +60,16 @@ const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 export const MAX_SNAPSHOTS = 10;
 
 /** Actions the panel may call through the loopback server. Submissions come from the agent only. */
-export const PANEL_ACTIONS = new Set(["inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view", "clear_selection"]);
+export const PANEL_ACTIONS = new Set([
+    "inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view", "clear_selection",
+    // Only the panel creates and dismisses requests: an agent must never create a user-authority request.
+    "create_request", "dismiss_request",
+]);
 /** Actions registered with Copilot. */
-export const AGENT_ACTIONS = new Set(["submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view"]);
+export const AGENT_ACTIONS = new Set([
+    "submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view",
+    "get_change_request", "report_interaction",
+]);
 
 /** Hidden kinds listed inline in a submit response; unmatched ones listed inline. */
 const MAX_INLINE_HIDDEN_KINDS = 20;
@@ -85,6 +93,13 @@ function provenanceSummary(p) {
         generatedAt: p.generatedAt,
         mode: p.mode,
     };
+}
+
+/** How the panel names a request target, for example "Service checkout". Built from sanitized fields. */
+function targetLabel(full) {
+    if (full.entry === "resource") return safeText(`${full.kind} ${full.name}`, 300);
+    const end = (e) => (e.kind ? `${e.kind} ${e.name}` : e.id);
+    return safeText(`${end(full.from)} ${full.label} ${end(full.to)}`, 300);
 }
 
 /** A prompt the user can paste into chat to re-render the active snapshot's chart. Built from provenance only. */
@@ -122,6 +137,8 @@ export class CanvasInstance {
     comparison = null;
     /** The last successful publication. */
     lastPublish = null;
+    /** Open canvas requests (create_request), in memory only. */
+    requests = new RequestStore();
     /**
      * Test hooks: optional async functions awaited at fixed points of a write
      * (beforeImageWrite, beforeViewWrite), and one synchronous function run
@@ -206,6 +223,10 @@ export class CanvasInstance {
                 case "publish_diagram": return await this.publishDiagram(input);
                 case "save_view": return await this.saveView(input);
                 case "clear_selection": return this.clearSelection(input);
+                case "create_request": return this.createRequest(input);
+                case "dismiss_request": return this.dismissRequest(input);
+                case "get_change_request": return this.getChangeRequest(input);
+                case "report_interaction": return this.reportInteraction(input);
                 default: return this.#fail("INVALID_INPUT", `Unknown action: ${safeText(name, 60)}.`);
             }
         } catch (err) {
@@ -232,6 +253,7 @@ export class CanvasInstance {
             view: this.view,
             diagram: this.diagram,
             selection: this.#selectionDetail(),
+            requests: this.requests.list(),
             refreshPrompt: active ? refreshPrompt(active.provenance) : null,
             retainedSnapshots: this.snapshots.size,
             retained: [...this.snapshots.values()].map((s) => ({
@@ -591,8 +613,7 @@ export class CanvasInstance {
     }
 
     #inspectElement(snapshot, id) {
-        const hiddenKinds = new Set(this.diagram.view.hiddenKinds);
-        const full = elementDetail(snapshot, id, hiddenKinds);
+        const full = elementDetail(snapshot, id, this.#hiddenKinds());
         if (!full) {
             throw new CodedError("UNKNOWN_ID", `No resource or relationship with id ${safeText(id, 300)} exists in ${snapshot.renderId}.`, {
                 hint: "Take IDs from the inspect_graph outline. Resource IDs look like k8s/core/Service/namespaced/shop/checkout.",
@@ -602,13 +623,30 @@ export class CanvasInstance {
             this.selection = { id };
             this.#changed();
         }
+        return this.#fitDetail(full, (detail, diagnostics) => this.#envelope({ ok: true, selected: id, detail, ...diagnostics }), () => ({
+            name: `inspect-${snapshot.renderId}-r${this.revision}-${sha256(id).slice(0, 12)}.json`,
+            data: { kind: "helm-architecture inspection", renderId: snapshot.renderId, revision: this.revision, detail: full },
+        }));
+    }
+
+    /** Kinds hidden by the view shown now. */
+    #hiddenKinds() {
+        return new Set((this.diagram?.view ?? this.view).hiddenKinds);
+    }
+
+    /**
+     * Fits one element's detail into a response under 16 KiB. `wrap(detail, diagnostics)`
+     * builds the response; when anything is cut, the complete detail goes to the
+     * report file named by `report()` and its path is returned as detailsPath.
+     */
+    #fitDetail(full, wrap, report) {
         const diagnostics = boundDiagnostics(full.diagnostics);
         const fits = (r) => Buffer.byteLength(JSON.stringify(r)) <= MAX_DETAIL_RESPONSE_BYTES - 256; // room for detailsPath
         let response = null;
         let cut = diagnostics.diagnosticsTruncated;
         for (const cap of [MAX_DETAIL_ENTRIES, 10, 3, 0]) {
             const { detail, truncated } = boundDetail(full, cap);
-            const candidate = this.#envelope({ ok: true, selected: id, detail, ...diagnostics });
+            const candidate = wrap(detail, diagnostics);
             if (fits(candidate)) {
                 response = candidate;
                 cut ||= truncated;
@@ -617,19 +655,13 @@ export class CanvasInstance {
         }
         if (!response) {
             // Identity only; everything else is in the report file.
-            const { entry, kind, name, namespace, type, visible } = full;
-            response = this.#envelope({
-                ok: true, selected: id,
-                detail: { entry, id, kind, name, namespace, type, visible, detailOmitted: true },
-                ...boundDiagnostics(full.diagnostics, 3),
-            });
+            const { entry, id, kind, name, namespace, type, visible } = full;
+            response = wrap({ entry, id, kind, name, namespace, type, visible, detailOmitted: true }, boundDiagnostics(full.diagnostics, 3));
             cut = true;
         }
         if (cut) {
-            const name = `inspect-${snapshot.renderId}-r${this.revision}-${sha256(id).slice(0, 12)}.json`;
-            Object.assign(response, this.#report(name, {
-                kind: "helm-architecture inspection", renderId: snapshot.renderId, revision: this.revision, detail: full,
-            }));
+            const { name, data } = report();
+            Object.assign(response, this.#report(name, data));
         }
         return response;
     }
@@ -642,6 +674,94 @@ export class CanvasInstance {
             this.#changed();
         }
         return this.#envelope({ ok: true, selected: null });
+    }
+
+    // --- Canvas requests ---------------------------------------------------------------
+
+    /**
+     * Resolves a frozen target against its own retained render, never the active one.
+     * @throws {CodedError} TARGET_UNAVAILABLE (render evicted) or TARGET_STALE (element not in it)
+     */
+    #resolveTarget(renderId, elementId) {
+        const snapshot = this.snapshots.get(renderId);
+        if (!snapshot) {
+            throw new CodedError("TARGET_UNAVAILABLE",
+                `Render ${renderId} is no longer retained; this canvas keeps the last ${MAX_SNAPSHOTS} submissions.`, {
+                    hint: "Ask the user to select the item again in the diagram shown now.",
+                });
+        }
+        const full = elementDetail(snapshot, elementId, this.#hiddenKinds());
+        if (!full) {
+            throw new CodedError("TARGET_STALE", `${safeText(elementId, 300)} is not part of render ${renderId}.`, {
+                hint: "Select the item again in the diagram shown now.",
+            });
+        }
+        return { snapshot, full };
+    }
+
+    /**
+     * Panel-only create_request: { intent, text, renderId, elementId }.
+     * Freezes the target and returns the request ID and the exact chat text.
+     */
+    createRequest(input) {
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        const { intent, text, renderId, elementId } = validateCreateRequestInput(input);
+        const { full } = this.#resolveTarget(renderId, elementId);
+        const request = this.requests.create({ intent, text, target: { renderId, elementId, label: targetLabel(full) } });
+        this.#changed();
+        return this.#envelope({
+            ok: true,
+            requestId: request.requestId,
+            intent,
+            target: request.target,
+            chatText: chatText(request.requestId, intent, text),
+        });
+    }
+
+    /** Panel-only dismiss_request: { requestId }. Does not stop Copilot (LIFE-4). */
+    dismissRequest(input) {
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        const requestId = validateRequestIdInput(input);
+        this.requests.dismiss(requestId);
+        this.#changed();
+        return this.#envelope({ ok: true, requestId, dismissed: true });
+    }
+
+    /**
+     * get_change_request: { requestId }. Read-only: the frozen target's sanitized
+     * detail and evidence from its own render, under 16 KiB (ASK-6).
+     */
+    getChangeRequest(input) {
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        const requestId = validateRequestIdInput(input);
+        const request = this.requests.get(requestId);
+        const { renderId, elementId, label } = request.target;
+        const { snapshot, full } = this.#resolveTarget(renderId, elementId);
+        const head = {
+            requestId,
+            intent: request.intent,
+            text: request.text,
+            createdAt: request.createdAt,
+            reported: request.reported,
+            provenance: provenanceSummary(snapshot.provenance),
+        };
+        return this.#fitDetail(full, (detail, diagnostics) => this.#envelope({
+            ok: true,
+            request: { ...head, target: { renderId, elementId, label, active: renderId === this.activeRenderId, detail } },
+            ...diagnostics,
+        }), () => ({
+            name: `request-${requestId}-${renderId}.json`,
+            data: { kind: "helm-architecture request target", requestId, renderId, detail: full },
+        }));
+    }
+
+    /** report_interaction: { requestId, status }. A Copilot claim, shown as such by the panel. */
+    reportInteraction(input) {
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        const { requestId, status } = validateReportInput(input);
+        this.requests.report(requestId, status);
+        this.#changed();
+        return this.#envelope({ ok: true, requestId, status });
     }
 
     // --- set_view ------------------------------------------------------------------

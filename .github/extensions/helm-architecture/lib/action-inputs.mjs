@@ -6,6 +6,7 @@
 import { CodedError } from "./worker-jobs.mjs";
 import { isPrintable, safeText } from "./diagnostics.mjs";
 import { parseTarget } from "./publish.mjs";
+import { INTENTS, MAX_REQUEST_TEXT_BYTES, REPORT_STATUSES, REQUEST_ID_PATTERN } from "./requests.mjs";
 
 const RENDER_ID = /^r-[0-9a-f]{16}$/;
 const MAX_ID_LENGTH = 2048;
@@ -110,4 +111,59 @@ export function validateSaveViewInput(input) {
 /** clear_selection (panel only): {}. */
 export function validateClearSelectionInput(input) {
     return objectInput(input, []);
+}
+
+// --- Canvas requests -------------------------------------------------------------
+
+const REQUEST_TEXT_ALLOWED = /[\n\t]/g;
+
+/** A requestId issued by create_request. */
+function requestId(value) {
+    if (typeof value !== "string" || !REQUEST_ID_PATTERN.test(value)) {
+        throw new CodedError("INVALID_INPUT", "requestId is required: the ID from the canvas request, q- followed by 16 hexadecimal digits.");
+    }
+    return value;
+}
+
+/**
+ * create_request (panel only): { intent, text, renderId, elementId }.
+ * Returns the input with text normalized (CRLF to LF, trimmed). An ask or a
+ * change needs words; a refresh may have none.
+ */
+export function validateCreateRequestInput(input) {
+    const value = objectInput(input, ["intent", "text", "renderId", "elementId"]);
+    if (!INTENTS.includes(value.intent)) {
+        throw new CodedError("INVALID_INPUT", `intent must be one of ${INTENTS.join(", ")}.`);
+    }
+    if (typeof value.text !== "string") throw new CodedError("INVALID_INPUT", "text is required: the user's words, possibly empty for a refresh.");
+    const text = value.text.replace(/\r\n?/g, "\n").trim();
+    if (Buffer.byteLength(text, "utf8") > MAX_REQUEST_TEXT_BYTES) {
+        throw new CodedError("INVALID_INPUT", `text is longer than ${MAX_REQUEST_TEXT_BYTES} bytes of UTF-8.`);
+    }
+    if (!isPrintable(text.replace(REQUEST_TEXT_ALLOWED, " "))) {
+        throw new CodedError("INVALID_INPUT", "text may contain line breaks and tabs, but no other control or direction-override characters.");
+    }
+    if (!text && value.intent !== "refresh") throw new CodedError("INVALID_INPUT", "Type a question or request first.");
+    if (typeof value.renderId !== "string" || !RENDER_ID.test(value.renderId)) {
+        throw new CodedError("INVALID_INPUT", "renderId is required: the render the selected item belongs to.");
+    }
+    if (typeof value.elementId !== "string" || !value.elementId || value.elementId.length > MAX_ID_LENGTH || !isPrintable(value.elementId)) {
+        throw new CodedError("INVALID_INPUT", "elementId must be a resource ID or relationship ID from the outline.");
+    }
+    return { intent: value.intent, text, renderId: value.renderId, elementId: value.elementId };
+}
+
+/** get_change_request and dismiss_request: { requestId }. Returns requestId. */
+export function validateRequestIdInput(input) {
+    return requestId(objectInput(input, ["requestId"]).requestId);
+}
+
+/** report_interaction: { requestId, status }. */
+export function validateReportInput(input) {
+    const value = objectInput(input, ["requestId", "status"]);
+    requestId(value.requestId);
+    if (!REPORT_STATUSES.includes(value.status)) {
+        throw new CodedError("INVALID_INPUT", `status must be one of ${REPORT_STATUSES.join(", ")}.`);
+    }
+    return value;
 }
