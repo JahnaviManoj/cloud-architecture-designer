@@ -1,6 +1,6 @@
 # Helm Architecture canvas
 
-A render-only GitHub Copilot canvas that turns agent-rendered Kubernetes manifests into an inspectable architecture diagram. The design is in [Helm-Canvas-Specification-v2.md](Helm-Canvas-Specification-v2.md).
+A render-only GitHub Copilot canvas that turns agent-rendered Kubernetes manifests into an inspectable architecture diagram. The design is in Helm-Canvas-Specification-v2.md (kept outside the repository).
 
 **Release 1.1.1.** Copilot renders a chart with Helm and submits the result. The extension then:
 - reads the submission contract and its manifest from the workspace
