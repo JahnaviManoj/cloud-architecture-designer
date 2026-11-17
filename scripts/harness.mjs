@@ -7,9 +7,17 @@
 // or the native host lifecycle; those are checked by hand in VS Code.
 //
 //   GET  /ready                                   200 once the harness is listening (no token)
-//   POST /open   { workspace? }                   -> { instanceId, url }   (workspace defaults to the repository)
+//   POST /open   { workspace?, session? }         -> { instanceId, url }   (workspace defaults to the repository)
 //   POST /action { instanceId, name, input }      -> the action's JSON result
 //   POST /close  { instanceId }                   -> { closed: true|false }
+//
+// session: "none" (default) opens a canvas without a Copilot session, so direct
+// send is unavailable; "fake" opens it on a canvas set whose session is the
+// harness's FakeSession (test/fake-session.mjs). These control the fake:
+//   POST /session/reset                            -> { reset: true }   (accept mode, nothing sent, a fresh send limit)
+//   POST /session/mode  { mode }                   -> { mode }          (accept, busy, refuse, no-id, hang)
+//   POST /session/sent                             -> { sent, lastMessageId }
+//   POST /session/emit  { type, data?, extra? }    -> { emitted: true }
 //
 // Binds 127.0.0.1 only and checks the Host header on every request. Every
 // request except /ready needs the header x-harness-token: $HC_HARNESS_TOKEN.
@@ -21,6 +29,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
+import { FakeSession } from "../test/fake-session.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const port = Number(process.env.HC_HARNESS_PORT ?? 47990);
@@ -31,8 +40,16 @@ if (!token || token.length < 16) {
 }
 const expectedHost = `127.0.0.1:${port}`;
 
-const canvas = createCanvasOptions();
-const contexts = new Map(); // instanceId -> ctx
+const fake = new FakeSession();
+// The fake set's send-limit clock jumps a minute ahead on every /session/reset, so each
+// test starts with the full limit of 10 sends a minute (the limit itself is unchanged).
+let clockOffset = 0;
+// Two canvas sets, as two extension processes would be: one without a session, one on the fake.
+const canvasSets = {
+    none: createCanvasOptions(),
+    fake: createCanvasOptions({ session: fake, sendClock: () => Date.now() + clockOffset }),
+};
+const contexts = new Map(); // instanceId -> { ctx, canvas }
 let next = 1;
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
@@ -44,7 +61,9 @@ function tokenMatches(candidate) {
 }
 
 const routes = {
-    async open({ workspace } = {}) {
+    async open({ workspace, session = "none" } = {}) {
+        const canvas = Object.hasOwn(canvasSets, session) ? canvasSets[session] : null;
+        if (!canvas) throw httpError(400, "session must be none or fake");
         const dir = resolve(workspace ?? ROOT);
         if (!existsSync(dir) || !statSync(dir).isDirectory()) throw httpError(400, "workspace must be an existing folder");
         const ctx = {
@@ -52,20 +71,38 @@ const routes = {
             instanceId: `harness-${next++}`, session: { workingDirectory: dir },
         };
         const { url } = await canvas.options.open(ctx);
-        contexts.set(ctx.instanceId, ctx);
+        contexts.set(ctx.instanceId, { ctx, canvas });
         return { instanceId: ctx.instanceId, url };
     },
     async action({ instanceId, name, input }) {
-        const ctx = contexts.get(instanceId) ?? { instanceId };
+        const { ctx, canvas } = contexts.get(instanceId) ?? { ctx: { instanceId }, canvas: canvasSets.none };
         const action = canvas.options.actions.find((a) => a.name === name);
         if (!action) throw httpError(404, `unknown action ${name}`);
         return action.handler({ ...ctx, actionName: name, input });
     },
     async close({ instanceId }) {
-        const ctx = contexts.get(instanceId);
-        if (ctx) await canvas.options.onClose(ctx);
+        const entry = contexts.get(instanceId);
+        if (entry) await entry.canvas.options.onClose(entry.ctx);
         contexts.delete(instanceId);
-        return { closed: Boolean(ctx) };
+        return { closed: Boolean(entry) };
+    },
+    "session/reset"() {
+        fake.reset();
+        clockOffset += 60_000;
+        return { reset: true };
+    },
+    "session/mode"({ mode }) {
+        if (!["accept", "busy", "refuse", "no-id", "hang"].includes(mode)) throw httpError(400, "unknown mode");
+        fake.mode = mode;
+        return { mode };
+    },
+    "session/sent"() {
+        return { sent: fake.sent, lastMessageId: fake.lastMessageId };
+    },
+    "session/emit"({ type, data = {}, extra = {} }) {
+        if (typeof type !== "string") throw httpError(400, "type is required");
+        fake.emit(type, data, extra);
+        return { emitted: true };
     },
 };
 
@@ -97,5 +134,5 @@ const server = createServer(async (req, res) => {
 
 server.listen(port, "127.0.0.1", () => console.log(`harness ready on http://${expectedHost}`));
 for (const signal of ["SIGTERM", "SIGINT"]) {
-    process.once(signal, () => canvas.closeAll().finally(() => process.exit(0)));
+    process.once(signal, () => Promise.all(Object.values(canvasSets).map((c) => c.closeAll())).finally(() => process.exit(0)));
 }

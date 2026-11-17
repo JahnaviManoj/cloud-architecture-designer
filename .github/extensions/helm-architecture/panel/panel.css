@@ -168,3 +168,40 @@ button:disabled { opacity: 0.55; cursor: default; }
 #view-file-unsaved { margin: 0 0 8px; padding: 4px 8px; border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--accent) 10%, transparent); }
 #view-file-section p.small { margin: 0; }
 #view-file-message:empty { display: none; }
+
+/* Requests to Copilot: intents, composer, Continue in Copilot chat notice, open requests. */
+.intents { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+#selection-section > p.small { margin: 0 0 8px; }
+.composer { display: flex; flex-direction: column; gap: 4px; }
+.composer h2 { margin-bottom: 0; }
+.composer .target { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.composer label { font-size: 12px; color: var(--muted); }
+.composer textarea { width: 100%; resize: vertical; }
+.composer p { margin: 0; }
+.composer .tools { display: flex; gap: 8px; margin: 4px 0 0; }
+.note { padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--muted) 14%, transparent); overflow-wrap: anywhere; }
+.note.warn { border-left: 3px solid var(--danger); border-radius: 0 6px 6px 0; }
+.notice { margin-top: 16px; padding: 8px 12px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; }
+.notice h2 { margin: 0 0 4px; }
+.notice p { margin: 4px 0; }
+.notice p:empty { display: none; }
+.notice:focus, #requests-heading:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.requests { list-style: none; margin: 8px 0 0; padding: 0; }
+.requests > li { padding: 8px 0; border-top: 1px solid var(--border); }
+.requests h3 { font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+.requests p { margin: 4px 0; }
+.requests label { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.requests textarea { width: 100%; resize: vertical; }
+.requests .reported { padding-left: 8px; border-left: 3px solid var(--muted); }
+.requests .delivery { font-weight: 600; }
+.requests .delivery-failed, .requests .delivery-delivery_unknown { color: var(--danger); }
+
+/* Stage 20: the before/after workflow */
+.badge { display: inline-block; margin: 4px 0; padding: 2px 8px; border-radius: 6px; font-weight: 600;
+  border: 1px solid var(--danger); overflow-wrap: anywhere; }
+.requests .box { margin: 6px 0; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); }
+.requests .box h4 { margin: 0 0 4px; font-size: 0.95em; }
+.requests .box h5 { margin: 6px 0 2px; font-size: 0.9em; }
+.requests .box p { margin: 2px 0; }
+.requests .verified { border-left: 3px solid var(--muted); }
+.requests .claims { border-style: dashed; }

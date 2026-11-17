@@ -67,6 +67,19 @@ export const newRenderId = () => "r-" + randomBytes(8).toString("hex");
  * Reads, validates and parses one submission. Throws CodedError on failure.
  * @returns {Promise<object>} the snapshot to retain
  */
+/**
+ * Steps 1 and 2: reads and validates the contract. Synchronous, and changes nothing,
+ * so a caller can check the provenance before a submission starts (ACT-5).
+ * Throws CodedError on failure.
+ */
+export function readSubmissionContract({ workspaceRoot, input, limits = DEFAULT_LIMITS }) {
+    const contractPath = validateSubmitInput(input);
+    const root = realWorkspaceRoot(workspaceRoot);
+    const contractAbs = resolveRelative(root, root, contractPath, "contractPath");
+    const contractFile = readWorkspaceFile(root, contractAbs, { maxBytes: limits.contractBytes, field: "contractPath" });
+    return { root, contractAbs, contractFile, contract: parseContract(contractFile.buffer) };
+}
+
 export async function ingestSubmission({
     workspaceRoot,
     input,
@@ -74,13 +87,10 @@ export async function ingestSubmission({
     limits = DEFAULT_LIMITS,
     now = () => new Date(),
     makeRenderId = newRenderId,
+    // The result of readSubmissionContract for this input, when the caller already read it.
+    prepared = null,
 }) {
-    const contractPath = validateSubmitInput(input);
-    const root = realWorkspaceRoot(workspaceRoot);
-
-    const contractAbs = resolveRelative(root, root, contractPath, "contractPath");
-    const contractFile = readWorkspaceFile(root, contractAbs, { maxBytes: limits.contractBytes, field: "contractPath" });
-    const contract = parseContract(contractFile.buffer);
+    const { root, contractAbs, contractFile, contract } = prepared ?? readSubmissionContract({ workspaceRoot, input, limits });
 
     const manifestAbs = resolveRelative(root, dirname(contractFile.realPath), contract.manifestPath, "manifestPath");
     const manifestFile = readWorkspaceFile(root, manifestAbs, { maxBytes: limits.manifestBytes, field: "manifestPath" });

@@ -7,9 +7,11 @@
 import { joinSession, createCanvas } from "@github/copilot-sdk/extension";
 import { createCanvasOptions } from "./lib/canvas.mjs";
 
-const { options, closeAll } = createCanvasOptions();
+const { options, closeAll, attachSession } = createCanvasOptions();
 
-await joinSession({ canvases: [createCanvas(options)] });
+const session = await joinSession({ canvases: [createCanvas(options)] });
+// The only place the real Copilot session reaches the canvas: direct send (spec SEC-4, SEC-6).
+attachSession(session);
 
 // Copilot sends SIGTERM and follows with SIGKILL after 5 s, so teardown must be quick.
 for (const signal of ["SIGTERM", "SIGINT"]) {

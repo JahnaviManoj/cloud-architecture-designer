@@ -28,8 +28,8 @@ async function post(path, body) {
  *   submit(path)        submit_manifests with a workspace-relative contract path
  *   close()
  */
-export async function openCanvas({ workspace = ROOT } = {}) {
-    const { instanceId, url } = await post("/open", { workspace });
+export async function openCanvas({ workspace = ROOT, session = "none" } = {}) {
+    const { instanceId, url } = await post("/open", { workspace, session });
     const agent = (name, input) => post("/action", { instanceId, name, input });
     return {
         instanceId,
@@ -40,6 +40,14 @@ export async function openCanvas({ workspace = ROOT } = {}) {
         close: () => post("/close", { instanceId }),
     };
 }
+
+/** The harness's pretend Copilot session, shared by every canvas opened with session: "fake". */
+export const fakeSession = {
+    reset: () => post("/session/reset", {}),
+    mode: (mode) => post("/session/mode", { mode }),
+    sent: () => post("/session/sent", {}),
+    emit: (type, data = {}, extra = {}) => post("/session/emit", { type, data, extra }),
+};
 
 const temps = [];
 /** A temporary workspace with copies of the rendered fixtures under r/<case>/ and optional extra files. */

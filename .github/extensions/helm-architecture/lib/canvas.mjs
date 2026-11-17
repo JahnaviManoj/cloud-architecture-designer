@@ -10,6 +10,7 @@ import { panelAssetProvider } from "./panel-assets.mjs";
 import { checkRendererAssets, DEFAULT_RENDER_TIMEOUT_MS } from "./renderer.mjs";
 import { loadIconRegistry } from "./icons.mjs";
 import { DEFAULT_LIMITS } from "./ingest.mjs";
+import { DEFAULT_SEND_TIMEOUT_MS, DirectSender } from "./session-adapter.mjs";
 
 export const CANVAS_ID = "helm-architecture";
 
@@ -20,6 +21,7 @@ const SUBMIT_DESCRIPTION = [
     "(3) check that Helm exited with status 0. If it failed, explain the error and do not submit;",
     "(4) write contract.json LAST: {\"schemaVersion\":1,\"manifestPath\":\"manifests.yaml\",\"provenance\":{\"producer\":\"helm\",\"producerVersion\":\"<helm version>\",\"chart\":\"<chart path>\",\"release\":\"<release>\",\"profile\":\"<profile>\",\"namespace\":\"<ns>\",\"values\":[\"<values files in order>\"],\"sourceRevision\":null,\"generatedAt\":\"<RFC 3339 time>\",\"mode\":\"client\"}}.",
     "release and profile must match ^[a-z][a-z0-9-]{0,39}$. No other fields are accepted.",
+    "For a canvas change or refresh request, also pass requestId and role (see their descriptions); the canvas then compares baseline and working tree itself. A mismatch is ASSOCIATION_REJECTED and changes nothing.",
     "The saved view in docs/diagrams/<release>-<profile>.view.yaml is applied automatically when another release or profile was shown (viewSource says which view was used); an invalid view file fails the submission with a VIEW_FILE_ code.",
     "Returns renderId and revision (use them with inspect_graph and set_view), node and edge counts, diagnosticCount (the full total) and up to 10 diagnostics;",
     "when there are more, detailsPath names a workspace JSON file listing them. That file keeps at most 1000; diagnosticsRetainedTruncated:true means more were produced.",
@@ -108,8 +110,15 @@ export function createCanvasOptions({
     now,
     version = readExtensionVersion(),
     panelAssets = panelAssetProvider(),
+    // The Copilot session for direct send. Only extension.mjs (attachSession) and tests pass one.
+    session = null,
+    sendClock = Date.now,
+    sendTimeoutMs = DEFAULT_SEND_TIMEOUT_MS,
 } = {}) {
     const registry = loadIconRegistry();
+    // One sender for every panel of this extension process, so the send limit is shared (D11).
+    const sender = new DirectSender({ clock: sendClock, timeoutMs: sendTimeoutMs });
+    if (session) sender.attach(session);
     const instances = new Map(); // instanceId -> Promise<CanvasInstance>
 
     const getInstance = (ctx) => instances.get(ctx.instanceId) ?? null;
@@ -134,7 +143,8 @@ export function createCanvasOptions({
             "Draws an inspectable architecture diagram from Kubernetes manifests that the agent renders with Helm: submit them (submit_manifests), "
             + "explain relationships with their manifest evidence (inspect_graph), change the view (set_view), compare submissions (compare_snapshots) "
             + "save the image and its view to docs/diagrams (publish_diagram), or the view alone (save_view), "
-            + "and read or report on requests the user made from the panel (get_change_request, report_interaction). "
+            + "and read or report on requests the user made from the panel (get_change_request, report_interaction), "
+            + "tying before and after renders of a change to its request (submit_manifests with requestId and role). "
             + "Full workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md.",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         actions: [
@@ -149,6 +159,17 @@ export function createCanvasOptions({
                             minLength: 1,
                             maxLength: 1024,
                             description: "Workspace-relative path of contract.json, e.g. .cache/helm-architecture/checkout-prod-001/contract.json.",
+                        },
+                        requestId: {
+                            type: "string",
+                            pattern: "^q-[0-9a-f]{16}$",
+                            description: "Optional, together with role: the change or refresh request (from get_change_request) this render belongs to.",
+                        },
+                        role: {
+                            type: "string",
+                            enum: ["baseline", "working_tree"],
+                            description: "Optional, together with requestId. baseline: rendered from the commit in lifecycle.baseline.commit, with that commit as sourceRevision; kept but not shown. "
+                                + "working_tree: rendered from the files as they are now, sourceRevision null; shown, and clears the request's stale marker.",
                         },
                     },
                     required: ["contractPath"],
@@ -285,6 +306,7 @@ export function createCanvasOptions({
                     now,
                     version,
                     panelAssets,
+                    sender,
                     // One workspace root per instance: the session's working directory. The host does not
                     // list workspace folders, so a multi-root workspace uses the folder the session started in.
                     workspaceRoot: ctx.session?.workingDirectory ?? null,
@@ -321,5 +343,8 @@ export function createCanvasOptions({
         await Promise.all(all.map((p) => p.then((i) => i.dispose()).catch(() => {})));
     }
 
-    return { options, closeAll, instances };
+    /** Connects the joined Copilot session for direct send. Returns whether sending is available. */
+    const attachSession = (joined) => sender.attach(joined);
+
+    return { options, closeAll, instances, attachSession };
 }

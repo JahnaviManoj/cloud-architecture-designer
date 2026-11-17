@@ -131,3 +131,13 @@ test("harness: an unknown action name is a 404", async () => {
     assert.equal(res.status, 404);
     await call("POST", "/close", { body: { instanceId: opened.body.instanceId } });
 });
+
+test("harness: the session option only accepts none or fake, and the fake's mode is a closed set", async () => {
+    const bogus = await call("POST", "/open", { body: { session: "real" } });
+    assert.equal(bogus.status, 400);
+    const mode = await call("POST", "/session/mode", { body: { mode: "explode" } });
+    assert.equal(mode.status, 400);
+    const opened = await call("POST", "/open", { body: { session: "fake" } });
+    assert.equal(opened.status, 200);
+    await call("POST", "/close", { body: { instanceId: opened.body.instanceId } });
+});

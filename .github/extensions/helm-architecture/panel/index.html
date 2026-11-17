@@ -26,6 +26,7 @@
   <section aria-labelledby="diagram-heading">
     <h2 id="diagram-heading">Diagram</h2>
     <p id="diagram-note" class="muted">Nothing rendered yet. Ask Copilot to render a chart and submit it to this canvas.</p>
+    <p id="stale-badge" class="badge" hidden></p>
     <div id="diagram-tools" class="tools" hidden>
       <button id="zoom" type="button" aria-pressed="false">Show at native size</button>
     </div>
@@ -84,11 +85,57 @@
   </section>
 
   <section id="selection-section" aria-labelledby="selection-heading" hidden>
-    <h2 id="selection-heading">Selected</h2>
+    <h2 id="selection-heading" tabindex="-1">Selected</h2>
     <div class="tools">
       <button id="clear-selection" type="button">Clear selection</button>
     </div>
+    <div id="intents" class="tools intents" role="group" aria-label="Ask Copilot about this item">
+      <button type="button" data-intent="ask">Ask Copilot</button>
+      <button type="button" data-intent="change">Suggest a change</button>
+      <button type="button" data-intent="refresh">Refresh</button>
+    </div>
+    <p class="muted small">Selecting an item sends nothing. Copilot only hears from this panel when you send or copy a request.</p>
     <div id="selection" class="selection"></div>
+  </section>
+
+  <section id="composer-section" class="composer" aria-labelledby="composer-heading" hidden>
+    <h2 id="composer-heading">Ask Copilot</h2>
+    <p id="composer-target" class="target"></p>
+    <p id="composer-retarget-note" class="note" hidden>
+      <span id="composer-retarget-text"></span>
+      <button id="composer-retarget" type="button" class="link">Use the current selection instead</button>
+    </p>
+    <p id="composer-elsewhere" class="note" hidden>
+      <span id="composer-elsewhere-text"></span>
+      <button id="composer-show" type="button" class="link">Show the request's render again</button>
+    </p>
+    <p id="composer-problem" class="note warn" hidden></p>
+    <label for="composer-text" id="composer-label">Your question</label>
+    <textarea id="composer-text" rows="4" spellcheck="true" aria-describedby="composer-count"></textarea>
+    <p id="composer-count" class="muted small"></p>
+    <div class="tools">
+      <button id="composer-send" type="button" hidden>Send to Copilot</button>
+      <button id="composer-copy" type="button">Copy request</button>
+      <button id="composer-cancel" type="button">Cancel</button>
+    </div>
+    <p id="composer-message" class="muted" aria-live="polite"></p>
+  </section>
+
+  <section id="continue-notice" class="notice" aria-labelledby="continue-heading" tabindex="-1" hidden>
+    <h2 id="continue-heading">Continue in Copilot chat</h2>
+    <p id="continue-text" aria-live="polite"></p>
+    <p class="muted small">If you copied the request, paste it into the Copilot chat box and send it. Copilot answers in chat, not in this panel.
+      To open chat: View, then Chat (Ctrl+Alt+I).</p>
+    <div class="tools">
+      <button id="continue-dismiss" type="button">Dismiss notice</button>
+    </div>
+  </section>
+
+  <section id="requests-section" aria-labelledby="requests-heading" hidden>
+    <h2 id="requests-heading" tabindex="-1">Requests</h2>
+    <p class="muted small">Open requests in this canvas. "Verified by the canvas" is what this canvas received and checked itself.
+      "Reported by Copilot" is Copilot's own claim; the canvas has not checked it.</p>
+    <ul id="requests" class="requests"></ul>
   </section>
 
   <section id="publish-section" aria-labelledby="publish-heading" hidden>

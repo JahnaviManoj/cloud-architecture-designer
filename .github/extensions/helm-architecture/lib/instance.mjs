@@ -22,13 +22,19 @@ import { join } from "node:path";
 import { startInstanceServer } from "./server.mjs";
 import { panelAssetProvider } from "./panel-assets.mjs";
 import {
-    validateClearSelectionInput, validateCompareInput, validateCreateRequestInput, validateInspectInput, validatePublishInput,
-    validateReportInput, validateRequestIdInput, validateSaveViewInput, validateSetViewInput,
+    validateAssociationInput, validateClearSelectionInput, validateCompareInput, validateCreateRequestInput, validateInspectInput,
+    validatePublishInput, validateReportInput, validateRequestIdInput, validateSaveViewInput, validateSetViewInput,
+    validateShowRenderInput,
 } from "./action-inputs.mjs";
+import {
+    COVERAGE_TEXT, HEAD_CHECK_INTERVAL_MS, baselineChatText, checkAssociation, newLifecycle, provenanceDifferences, readHead,
+    shortCommit,
+} from "./lifecycle.mjs";
 import { RequestStore, chatText } from "./requests.mjs";
+import { SEND_LIMIT_PER_MINUTE } from "./session-adapter.mjs";
 import { RenderJobs, assembleSvg } from "./renderer.mjs";
 import {
-    DEFAULT_LIMITS, ParseJobs, fitResponse, ingestSubmission, snapshotSummary, submissionResponseFields,
+    DEFAULT_LIMITS, ParseJobs, fitResponse, ingestSubmission, readSubmissionContract, snapshotSummary, submissionResponseFields,
 } from "./ingest.mjs";
 import { CodedError } from "./worker-jobs.mjs";
 import { MAX_INLINE_DIAGNOSTICS, MAX_RETAINED_DIAGNOSTICS, boundDiagnostics, safeText, sortDiagnostics } from "./diagnostics.mjs";
@@ -63,7 +69,9 @@ export const MAX_SNAPSHOTS = 10;
 export const PANEL_ACTIONS = new Set([
     "inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view", "clear_selection",
     // Only the panel creates and dismisses requests: an agent must never create a user-authority request.
-    "create_request", "dismiss_request",
+    "create_request", "dismiss_request", "request_agent",
+    // Going back to a request's render, and choosing a new commit as its baseline (LIFE-1, LIFE-2, D8).
+    "show_render", "use_new_baseline",
 ]);
 /** Actions registered with Copilot. */
 export const AGENT_ACTIONS = new Set([
@@ -149,6 +157,8 @@ export class CanvasInstance {
     #viewFile = noViewFile();
     #activatedAt = new Map(); // renderId -> revision at which it became active
     #requestSeq = 0;
+    /** When HEAD was last read for a submission (ms), so it is read at most every HEAD_CHECK_INTERVAL_MS. */
+    #lastHeadCheck = -Infinity;
     #viewQueue = Promise.resolve();
     #disposed = false;
     #panelAssets;
@@ -157,8 +167,10 @@ export class CanvasInstance {
 
     constructor({
         instanceId, registry, rendererCheck, timeoutMs, environment, workspaceRoot, limits = DEFAULT_LIMITS, now,
-        version = null, panelAssets = defaultPanelAssets,
+        version = null, panelAssets = defaultPanelAssets, sender = null,
     }) {
+        /** The shared DirectSender, or null: direct send is then unavailable. */
+        this.sender = sender;
         this.instanceId = instanceId;
         /** The extension's release version, shown by the panel. */
         this.version = version;
@@ -223,10 +235,13 @@ export class CanvasInstance {
                 case "publish_diagram": return await this.publishDiagram(input);
                 case "save_view": return await this.saveView(input);
                 case "clear_selection": return this.clearSelection(input);
-                case "create_request": return this.createRequest(input);
+                case "create_request": return await this.createRequest(input);
                 case "dismiss_request": return this.dismissRequest(input);
+                case "request_agent": return this.requestAgent(input);
                 case "get_change_request": return this.getChangeRequest(input);
                 case "report_interaction": return this.reportInteraction(input);
+                case "show_render": return await this.showRender(input);
+                case "use_new_baseline": return await this.useNewBaseline(input);
                 default: return this.#fail("INVALID_INPUT", `Unknown action: ${safeText(name, 60)}.`);
             }
         } catch (err) {
@@ -253,7 +268,8 @@ export class CanvasInstance {
             view: this.view,
             diagram: this.diagram,
             selection: this.#selectionDetail(),
-            requests: this.requests.list(),
+            requests: this.#requestStates(),
+            directSend: { available: Boolean(this.sender?.available), limitPerMinute: SEND_LIMIT_PER_MINUTE },
             refreshPrompt: active ? refreshPrompt(active.provenance) : null,
             retainedSnapshots: this.snapshots.size,
             retained: [...this.snapshots.values()].map((s) => ({
@@ -404,6 +420,49 @@ export class CanvasInstance {
         if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
         if (!this.rendererCheck.ok) return this.#fail(this.rendererCheck.code, this.rendererCheck.message, this.rendererCheck.hint);
 
+        // Without requestId and role, the input goes on exactly as before (COMPAT-4).
+        const { input: plain, association } = validateAssociationInput(input);
+        let prepared = null;
+        if (association) {
+            // ACT-5: checked before anything starts, so a rejection changes nothing.
+            const request = this.#associatedRequest(association.requestId);
+            try {
+                prepared = readSubmissionContract({ workspaceRoot: this.workspaceRoot, input: plain, limits: this.limits });
+            } catch {
+                // An unreadable contract fails below, as any submission does; it never fills a slot.
+            }
+            if (prepared) checkAssociation({ ...association, pair: request.pair, lifecycle: request.lifecycle }, prepared.contract.provenance);
+        }
+        const response = association?.role === "baseline"
+            ? await this.#ingestBaseline(plain, prepared, association)
+            : await this.#ingestShown(plain, prepared, association);
+        await this.#checkHead();
+        return response;
+    }
+
+    /** The open change or refresh request a submission names, or ASSOCIATION_REJECTED. */
+    #associatedRequest(requestId) {
+        let request;
+        try {
+            request = this.requests.get(requestId);
+        } catch {
+            throw new CodedError("ASSOCIATION_REJECTED", `Request ${requestId} is not open in this canvas. Nothing was submitted.`, {
+                hint: "It was dismissed or never existed. Submit without requestId and role, or ask the user to make a new request.",
+            });
+        }
+        if (!request.lifecycle) {
+            throw new CodedError("ASSOCIATION_REJECTED", `Request ${requestId} is a question; only change and refresh requests take renders. Nothing was submitted.`, {
+                hint: "Submit without requestId and role.",
+            });
+        }
+        return request;
+    }
+
+    /**
+     * A submission that becomes the active render: an unassociated one, or a working tree.
+     * Unchanged from before stage 20, except that a working tree fills its request's slot.
+     */
+    async #ingestShown(input, prepared, association) {
         const seq = ++this.#requestSeq;
         this.status = "rendering";
         this.#changed();
@@ -414,6 +473,7 @@ export class CanvasInstance {
                 parseJobs: this.parseJobs,
                 limits: this.limits,
                 ...(this.now ? { now: this.now } : {}),
+                prepared,
             });
             // The view: the saved file when this release and profile is not the one already shown,
             // otherwise the session's. A rejected view file fails the submission (caught below).
@@ -466,6 +526,7 @@ export class CanvasInstance {
                 const selected = elementDetail(snapshot, this.selection.id, new Set(view.hiddenKinds));
                 if (!selected || (loaded && !selected.visible)) this.selection = null;
             }
+            const associated = association ? this.#fillWorkingTree(association.requestId, snapshot) : null;
             this.#changed();
 
             const hiddenKinds = view.hiddenKinds;
@@ -485,6 +546,7 @@ export class CanvasInstance {
                     unmatchedHiddenKinds: unmatched.slice(0, MAX_INLINE_UNMATCHED_KINDS),
                     unmatchedHiddenKindCount: unmatched.length,
                 } : {}),
+                ...(associated ? { association: associated } : {}),
             });
             return this.#fitWithReport(response, () => this.#diagnosticsReport(snapshot), snapshot.diagnosticTotal);
         } catch (err) {
@@ -529,6 +591,247 @@ export class CanvasInstance {
             out = fitResponse({ ...response, ...writeReport() });
         }
         return out;
+    }
+
+    // --- The before/after workflow (stage 20) ---------------------------------------------
+
+    /**
+     * An associated baseline: parsed and retained, but not shown (ACT-6). The diagram,
+     * revision, status, selection and view stay as they were, so no layout runs either.
+     */
+    async #ingestBaseline(input, prepared, association) {
+        let snapshot;
+        try {
+            snapshot = await ingestSubmission({
+                workspaceRoot: this.workspaceRoot,
+                input,
+                parseJobs: this.parseJobs,
+                limits: this.limits,
+                ...(this.now ? { now: this.now } : {}),
+                prepared,
+            });
+        } catch (err) {
+            if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+            const coded = typeof err?.code === "string";
+            const all = sortDiagnostics(err?.diagnostics ?? []);
+            return fitResponse(this.#fail(coded ? err.code : "INTERNAL_ERROR",
+                coded ? `${String(err.message).slice(0, 400)} The baseline was not kept.` : "The baseline could not be processed.",
+                err?.hint, all.slice(0, MAX_RETAINED_DIAGNOSTICS), all.length));
+        }
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        // The request may have been dismissed while the baseline was parsed.
+        const request = this.#associatedRequest(association.requestId);
+        const life = request.lifecycle;
+        this.#retain(snapshot);
+        const revision = snapshot.provenance.sourceRevision;
+        life.slots.baseline = {
+            renderId: snapshot.renderId,
+            receivedAt: snapshot.receivedAt,
+            sourceRevision: revision ? safeText(revision, 128) : null,
+            shortRevision: revision ? safeText(revision, 128).slice(0, 12) : null,
+            // Without a captured commit the baseline is one Copilot chose, never "the last commit" (LIFE-1).
+            chosen: life.baseline.status !== "captured",
+        };
+        life.baselineNeeded = null;
+        this.#compareRequest(life);
+        this.#changed();
+        const response = this.#envelope({
+            ok: true,
+            ...submissionResponseFields(snapshot),
+            activeRenderId: this.activeRenderId,
+            association: { requestId: association.requestId, role: "baseline", shown: false, comparison: this.#comparisonSummary(life) },
+        });
+        return this.#fitWithReport(response, () => this.#diagnosticsReport(snapshot), snapshot.diagnosticTotal);
+    }
+
+    /** A working tree for an open request: fills its slot, clears its stale marker and compares (LIFE-4). */
+    #fillWorkingTree(requestId, snapshot) {
+        let request;
+        try {
+            request = this.requests.get(requestId);
+        } catch {
+            // Dismissed while it was rendering: shown like any other render, tied to nothing.
+            return { requestId, role: "working_tree", shown: true, applied: false };
+        }
+        const life = request.lifecycle;
+        life.slots.workingTree = { renderId: snapshot.renderId, receivedAt: snapshot.receivedAt };
+        life.stale = false;
+        this.#compareRequest(life);
+        return { requestId, role: "working_tree", shown: true, applied: true, stale: false, comparison: this.#comparisonSummary(life) };
+    }
+
+    /** Compares a request's baseline and working tree when both are retained (LIFE-5); otherwise clears the comparison. */
+    #compareRequest(life) {
+        life.comparison = null;
+        const { baseline, workingTree } = life.slots;
+        const base = baseline && this.snapshots.get(baseline.renderId);
+        const target = workingTree && this.snapshots.get(workingTree.renderId);
+        if (!base || !target) return;
+        const { changes, totals } = compareGraphs(base, target);
+        life.comparison = {
+            label: baseline.chosen ? "chosen_baseline" : "last_commit",
+            baseRenderId: base.renderId,
+            targetRenderId: target.renderId,
+            baseRevision: baseline.sourceRevision,
+            inconclusive: provenanceDifferences(base.provenance, target.provenance),
+            totals,
+            changes,
+            coverage: COVERAGE_TEXT,
+        };
+    }
+
+    #comparisonSummary(life) {
+        const c = life.comparison;
+        return c ? { label: c.label, changeCount: c.changes.length, inconclusive: c.inconclusive.map((d) => d.field), coverage: c.coverage } : null;
+    }
+
+    /**
+     * LIFE-1: after a submission, reads HEAD again (at most every 5 s) and marks
+     * requests whose captured commit is no longer HEAD. Never switches the baseline.
+     */
+    async #checkHead() {
+        const captured = () => this.requests.all().filter((r) => r.lifecycle?.baseline.status === "captured");
+        if (this.#disposed || !captured().length) return;
+        const now = Date.now();
+        if (now - this.#lastHeadCheck < HEAD_CHECK_INTERVAL_MS) return;
+        this.#lastHeadCheck = now;
+        const head = await readHead(this.workspaceRoot);
+        if (this.#disposed || head.status !== "captured") return;
+        let changed = false;
+        for (const r of captured()) {
+            const next = head.commit === r.lifecycle.baseline.commit ? null : { commit: head.commit, shortCommit: shortCommit(head.commit) };
+            if (JSON.stringify(next) !== JSON.stringify(r.lifecycle.headChanged)) {
+                r.lifecycle.headChanged = next;
+                changed = true;
+            }
+        }
+        if (changed) this.#changed();
+    }
+
+    /**
+     * A copy of a request's lifecycle with what depends on the retained renders: whether each
+     * slot's render is still kept, whether a baseline is needed again, and the text that asks for it.
+     */
+    #lifecycleView(requestId, lifecycle) {
+        const life = structuredClone(lifecycle);
+        for (const slot of ["baseline", "workingTree"]) {
+            if (life.slots[slot]) life.slots[slot].retained = this.snapshots.has(life.slots[slot].renderId);
+        }
+        if (!life.baselineNeeded && life.slots.baseline && !life.slots.baseline.retained) life.baselineNeeded = "evicted";
+        life.followUpText = life.baselineNeeded && life.baseline.status === "captured" ? baselineChatText(requestId) : null;
+        return life;
+    }
+
+    /** state.json requests: the store's list, with each lifecycle as the panel needs it. */
+    #requestStates() {
+        return this.requests.list().map((r) => (r.lifecycle ? { ...r, lifecycle: this.#lifecycleView(r.requestId, r.lifecycle) } : r));
+    }
+
+    /**
+     * Panel-only use_new_baseline: { requestId }. D8: the user chose the commit HEAD points to now.
+     * Records it, empties the baseline slot and drops the comparison built on the old one.
+     */
+    async useNewBaseline(input) {
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        const requestId = validateRequestIdInput(input);
+        if (!this.requests.get(requestId).lifecycle) {
+            throw new CodedError("INVALID_INPUT", "Only change and refresh requests have a baseline.");
+        }
+        const head = await readHead(this.workspaceRoot);
+        if (head.status !== "captured") {
+            throw new CodedError("BASELINE_UNAVAILABLE", "The last commit could not be read, so the baseline was not changed.", {
+                hint: "Check that the workspace is a git repository with at least one commit.",
+            });
+        }
+        const life = this.requests.get(requestId).lifecycle; // may have been dismissed meanwhile
+        life.baseline = { status: "captured", commit: head.commit, shortCommit: shortCommit(head.commit), reason: null };
+        life.headChanged = null;
+        life.slots.baseline = null;
+        life.comparison = null;
+        life.baselineNeeded = "new_commit";
+        this.#changed();
+        return this.#envelope({ ok: true, requestId, baseline: { ...life.baseline }, followUpText: baselineChatText(requestId) });
+    }
+
+    /**
+     * Panel-only show_render: { renderId, elementId? }. Makes a retained render active again with the
+     * next revision (LIFE-2) and selects elementId. The current view stays; the saved view file is
+     * not applied (D9). Serialized with view changes.
+     */
+    async showRender(input) {
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        const { renderId, elementId } = validateShowRenderInput(input);
+        const run = this.#viewQueue.then(() => this.#showRender(renderId, elementId));
+        this.#viewQueue = run.catch(() => {});
+        return run;
+    }
+
+    async #showRender(renderId, elementId) {
+        if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed.");
+        const check = () => {
+            const snapshot = this.snapshots.get(renderId);
+            if (!snapshot) {
+                throw new CodedError("TARGET_UNAVAILABLE",
+                    `Render ${renderId} is no longer retained; this canvas keeps the last ${MAX_SNAPSHOTS} submissions.`, {
+                        hint: "Select the item again in the diagram shown now.",
+                    });
+            }
+            if (elementId !== undefined && !elementDetail(snapshot, elementId, this.#hiddenKinds())) {
+                throw new CodedError("TARGET_STALE", `${safeText(elementId, 300)} is not part of render ${renderId}.`, {
+                    hint: "Select the item again in the diagram shown now.",
+                });
+            }
+            if (this.status === "rendering") {
+                throw new CodedError("NOT_READY", "A submission is in progress; try again once it is ready.");
+            }
+            return snapshot;
+        };
+        let snapshot = check();
+        if (renderId === this.activeRenderId && this.diagram?.renderId === renderId) {
+            if (elementId !== undefined && this.selection?.id !== elementId) {
+                this.selection = { id: elementId };
+                this.#changed();
+            }
+            return this.#envelope({ ok: true, changed: false, selected: this.selection?.id ?? null });
+        }
+        const generation = this.#requestSeq;
+        const { svg, ...diagram } = await this.renderDiagram(snapshot, this.view);
+        if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed.");
+        if (generation !== this.#requestSeq) {
+            throw new CodedError("NOT_READY", "A new submission arrived while the render was being laid out; nothing changed.");
+        }
+        snapshot = check();
+        const p = snapshot.provenance;
+        const shown = this.activeSnapshot?.provenance;
+        const samePair = Boolean(shown && shown.release === p.release && shown.profile === p.profile);
+        this.activeRenderId = renderId;
+        this.revision++;
+        this.#activatedAt.set(renderId, this.revision);
+        this.svg = svg;
+        this.diagram = { ...diagram, revision: this.revision };
+        this.lastGood = { revision: this.revision, renderId, kind: "diagram" };
+        this.status = "ready";
+        this.error = null;
+        this.errorDiagnostics = [];
+        this.errorDiagnosticTotal = 0;
+        this.errorDetailsPath = null;
+        // D9: the session's view stays. The saved file of another release and profile is reported, not applied.
+        if (!samePair) this.#viewFile = { ...noViewFile(viewFilePath(p), "session"), exists: this.#viewFileExists(p) };
+        else this.#viewFile.source = "session";
+        if (elementId !== undefined) this.selection = { id: elementId };
+        else if (this.selection && !elementDetail(snapshot, this.selection.id, this.#hiddenKinds())) this.selection = null;
+        this.#changed();
+        return this.#envelope({ ok: true, changed: true, selected: this.selection?.id ?? null, view: this.view });
+    }
+
+    /** Whether a saved view file exists for a release and profile. Never reads or creates anything. */
+    #viewFileExists(p) {
+        try {
+            const root = realWorkspaceRoot(this.workspaceRoot);
+            return Boolean(lstatSync(join(root, ...DIAGRAMS_DIR, viewFileSegments(p).at(-1)), { throwIfNoEntry: false })?.isFile());
+        } catch {
+            return false;
+        }
     }
 
     // --- inspect_graph -------------------------------------------------------------
@@ -702,12 +1005,20 @@ export class CanvasInstance {
     /**
      * Panel-only create_request: { intent, text, renderId, elementId }.
      * Freezes the target and returns the request ID and the exact chat text.
+     * A change or refresh request also captures the last commit (LIFE-1) and marks
+     * the diagram potentially stale: the panel creates it only to copy or send it.
      */
-    createRequest(input) {
+    async createRequest(input) {
         if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
         const { intent, text, renderId, elementId } = validateCreateRequestInput(input);
-        const { full } = this.#resolveTarget(renderId, elementId);
-        const request = this.requests.create({ intent, text, target: { renderId, elementId, label: targetLabel(full) } });
+        this.#resolveTarget(renderId, elementId);
+        const lifecycle = intent === "ask" ? null : newLifecycle(await readHead(this.workspaceRoot));
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        // Resolved again: the render may have been evicted while git ran.
+        const { snapshot, full } = this.#resolveTarget(renderId, elementId);
+        const request = this.requests.create({
+            intent, text, target: { renderId, elementId, label: targetLabel(full) }, pair: snapshot.provenance, lifecycle,
+        });
         this.#changed();
         return this.#envelope({
             ok: true,
@@ -744,6 +1055,7 @@ export class CanvasInstance {
             createdAt: request.createdAt,
             reported: request.reported,
             provenance: provenanceSummary(snapshot.provenance),
+            lifecycle: request.lifecycle ? this.#agentLifecycle(requestId, request.lifecycle) : null,
         };
         return this.#fitDetail(full, (detail, diagnostics) => this.#envelope({
             ok: true,
@@ -753,6 +1065,51 @@ export class CanvasInstance {
             name: `request-${requestId}-${renderId}.json`,
             data: { kind: "helm-architecture request target", requestId, renderId, detail: full },
         }));
+    }
+
+    /**
+     * Panel-only request_agent: { requestId }. Sends the request's chat text to
+     * Copilot. Returns at once with delivery "sending"; later states arrive
+     * through state.json. Never resends an admitted or unknown delivery; after
+     * "failed" the user may press Send again.
+     */
+    requestAgent(input) {
+        if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
+        const requestId = validateRequestIdInput(input);
+        const request = this.requests.get(requestId);
+        if (request.delivery && request.delivery.state !== "failed") {
+            throw new CodedError("ALREADY_SENT", `Request ${requestId} was already sent (${request.delivery.state.replace("_", " ")}).`, {
+                hint: "Check Copilot chat. A delivery that is unknown is never sent again, so it cannot arrive twice.",
+            });
+        }
+        const { renderId, elementId } = request.target;
+        this.#resolveTarget(renderId, elementId);
+        if (!this.sender) {
+            throw new CodedError("DIRECT_SEND_UNAVAILABLE", "This Copilot session cannot receive messages from the canvas.", {
+                hint: "Copy the request and paste it into Copilot chat instead.",
+            });
+        }
+        this.sender.send(chatText(requestId, request.intent, request.text), (delivery) => {
+            request.delivery = delivery;
+            if (!this.#disposed) this.#changed();
+        });
+        return this.#envelope({ ok: true, requestId, delivery: request.delivery });
+    }
+
+    /** The lifecycle as get_change_request returns it: which commit to render, and what the canvas has. */
+    #agentLifecycle(requestId, lifecycle) {
+        const life = this.#lifecycleView(requestId, lifecycle);
+        return {
+            stale: life.stale,
+            baseline: life.baseline,
+            headChanged: life.headChanged,
+            slots: {
+                baseline: life.slots.baseline?.retained ? life.slots.baseline.renderId : null,
+                workingTree: life.slots.workingTree?.retained ? life.slots.workingTree.renderId : null,
+            },
+            baselineNeeded: life.baselineNeeded,
+            comparison: this.#comparisonSummary(life),
+        };
     }
 
     /** report_interaction: { requestId, status }. A Copilot claim, shown as such by the panel. */

@@ -164,7 +164,19 @@ $("copy-prompt").addEventListener("click", async () => {
 
 const LINE_TEXT = { solid: "Solid line", dashed: "Dashed line", dotted: "Dotted line" };
 
+/** LIFE-4: shown while a change or refresh request waits for its working-tree render. */
+function renderStaleBadge(s) {
+    const waiting = (s.requests ?? []).filter((r) => r.lifecycle?.stale);
+    const badge = $("stale-badge");
+    badge.hidden = !waiting.length;
+    if (!waiting.length) return;
+    const which = waiting.map((r) => r.requestId).join(" and ");
+    badge.textContent = `Potentially stale: Copilot may be changing the chart for request ${which}. `
+        + "This diagram is the last render received. It is updated when Copilot submits the working-tree render for that request.";
+}
+
 function renderDiagram(s) {
+    renderStaleBadge(s);
     const img = $("diagram");
     const d = s.diagram;
     const good = s.lastGood;
@@ -274,6 +286,8 @@ function viewFileStatus(f) {
     };
     let text = f.last
         ? done[f.last.action](f.last.revision)
+        : f.exists
+            ? "A saved view exists for this diagram, but it was not applied: the view kept from earlier in this session is shown. Save to replace the file."
         : f.source === "default"
             ? "No saved view for this diagram yet. Showing the default view."
             : "No saved view for this diagram yet. Showing the view kept from earlier in this session.";
@@ -349,7 +363,7 @@ function renderOutline(s) {
         }
         if (groupParts.length) parts.push(el("h3", { text: group.label }), ...groupParts);
     }
-    $("outline").replaceChildren(...parts);
+    keepFocus($("outline"), () => $("outline").replaceChildren(...parts));
     $("outline-count").textContent = query
         ? `${shown} of ${total} resources match.`
         : `${total} resources, the same as the image.`;
@@ -462,15 +476,468 @@ function renderSelection(s) {
     const d = sel.detail;
     const names = new Map((s.snapshot?.resources ?? []).map((r) => [r.id, `${r.kind} ${r.name}`]));
     const byId = (id) => names.get(id) ?? id;
-    const title = d.entry === "resource" ? `${d.kind} ${d.name}` : `${d.from.kind} ${d.from.name} ${d.label} ${d.to.kind} ${d.to.name}`;
-    $("selection").replaceChildren(
-        el("h3", { text: title }),
+    keepFocus($("selection"), () => $("selection").replaceChildren(
+        el("h3", { text: elementTitle(d) }),
         ...(d.visible ? [] : [el("p", { className: "note", text: "Hidden in the current view. Shown here because it was selected explicitly." })]),
         ...(d.entry === "resource" ? resourceDetail(d) : edgeDetail(d, byId)),
-    );
+    ));
+}
+
+/** How an outline item is named, for example "Service checkout". Matches the server's request labels. */
+function elementTitle(d) {
+    return d.entry === "resource" ? `${d.kind} ${d.name}` : `${d.from.kind} ${d.from.name} ${d.label} ${d.to.kind} ${d.to.name}`;
+}
+
+/**
+ * Rebuilds `container` with `rebuild` and, when keyboard focus was on one of
+ * its item buttons, puts the focus back on the same item (INT-2).
+ */
+function keepFocus(container, rebuild) {
+    const active = document.activeElement;
+    const was = active && container.contains(active) && active.dataset?.id !== undefined
+        ? { id: active.dataset.id, text: active.textContent }
+        : null;
+    rebuild();
+    if (!was) return;
+    const buttons = [...container.querySelectorAll("button[data-id]")].filter((b) => b.dataset.id === was.id);
+    (buttons.find((b) => b.textContent === was.text) ?? buttons[0])?.focus({ preventScroll: true });
 }
 
 $("clear-selection").addEventListener("click", () => act("clear_selection", {}));
+
+// --- Requests to Copilot -------------------------------------------------------------
+//
+// The draft lives only in this panel. Its target is frozen when the composer
+// opens: later selection changes, including Copilot's inspections, never move
+// it (ASK-2, ASK-3). Redraws only update the composer's text and buttons; the
+// text box itself is never rebuilt, so typing, the caret and focus survive (INT-2).
+// The request is created on the server only when the user copies it.
+
+const MAX_REQUEST_TEXT_BYTES = 4096;
+const INTENT_TITLE = { ask: "Ask Copilot", change: "Suggest a change", refresh: "Refresh" };
+const INTENT_LABEL = { ask: "Your question", change: "The change you want", refresh: "Anything to add (optional)" };
+const REPORTED_TEXT = {
+    in_progress: "it is working on it.",
+    user_input_required: "it needs your answer in chat.",
+    finished: "it finished its turn. This does not mean the problem is fixed.",
+};
+const COPIED_TEXT = "Copied. Paste it into Copilot chat. Copying does not mean Copilot received it.";
+/** Direct-send progress, as the server reports it (delivery.state, and reason when it failed). */
+const DELIVERY_TEXT = {
+    sending: "Sending…",
+    queued: "Queued, waiting for Copilot. It takes the message when it finishes what it is doing.",
+    sent: "Sent: Copilot picked it up. It answers in chat.",
+    busy: "Failed: Copilot is busy and did not take the message. Copy the request instead, or send it again when Copilot is idle.",
+    refused: "Failed: Copilot did not take the message. Copy the request instead, or send it again.",
+    delivery_unknown: "Not sure it arrived: Copilot did not confirm it. Check the chat before sending it yourself. "
+        + "This panel will not send it again.",
+};
+const deliveryText = (d) => (d.state === "failed" ? DELIVERY_TEXT[d.reason] ?? DELIVERY_TEXT.refused : DELIVERY_TEXT[d.state] ?? d.state);
+const encoder = new TextEncoder();
+const slotOf = (intent) => (intent === "change" ? "change" : "readOnly");
+
+/** The open composer: { intent, renderId, elementId, label, opener }, or null. */
+let draft = null;
+/** requestId -> chat text, for requests copied from this panel since it loaded. */
+const chatTexts = new Map();
+/** requestId -> "copied" | "blocked": what happened when this panel copied it. */
+const copyOutcomes = new Map();
+/** requestId -> why request_agent refused to send (for example RATE_LIMITED). */
+const sendErrors = new Map();
+let noticeOpen = false;
+let requestsKey = null;
+let copying = false;
+
+function openComposer(intent, opener) {
+    const sel = current?.selection;
+    if (!sel) return;
+    draft = { intent, renderId: sel.renderId, elementId: sel.detail.id, label: elementTitle(sel.detail), opener };
+    $("composer-message").textContent = "";
+    renderComposer(current);
+    $("composer-text").focus();
+}
+
+function closeComposer({ clear = true } = {}) {
+    const opener = draft?.opener;
+    draft = null;
+    if (clear) $("composer-text").value = "";
+    $("composer-message").textContent = "";
+    renderComposer(current);
+    return opener;
+}
+
+function retainedIds(s) {
+    return new Set((s?.retained ?? []).map((r) => r.renderId));
+}
+
+/** Updates the composer around the text box; never touches the text box's value or focus. */
+function renderComposer(s) {
+    const section = $("composer-section");
+    section.hidden = !draft;
+    if (!draft) return;
+    $("composer-heading").textContent = INTENT_TITLE[draft.intent];
+    $("composer-label").textContent = INTENT_LABEL[draft.intent];
+    $("composer-target").textContent = `About: ${draft.label}`;
+
+    const sel = s?.selection;
+    const moved = sel && (sel.renderId !== draft.renderId || sel.detail.id !== draft.elementId);
+    $("composer-retarget-note").hidden = !moved;
+    if (moved) $("composer-retarget-text").textContent = `The outline selection is now ${elementTitle(sel.detail)}. `;
+
+    const stale = !retainedIds(s).has(draft.renderId);
+    // LIFE-2: the shown render changed under the draft. The target stays; the user can go back to its render.
+    const elsewhere = !stale && Boolean(s?.renderId) && draft.renderId !== s.renderId;
+    $("composer-elsewhere").hidden = !elsewhere;
+    $("composer-elsewhere-text").textContent = elsewhere
+        ? `The diagram now shows another render. Your request is about ${draft.label} in render ${draft.renderId}. `
+        : "";
+    const taken = (s?.requests ?? []).find((r) => slotOf(r.intent) === slotOf(draft.intent));
+    const problem = stale
+        ? "The diagram this was about is no longer kept, so its item is stale and this request cannot be copied or sent. "
+          + "Select an item again and use it instead, or cancel."
+        : taken
+            ? `${draft.intent === "change" ? "A change request is already open." : "A question or refresh request is already open."} `
+              + "Dismiss it under Requests before copying another."
+            : "";
+    $("composer-problem").hidden = !problem;
+    $("composer-problem").textContent = problem;
+    // Send appears only when this Copilot session can receive messages; Copy always stays (SEC-5).
+    $("composer-send").hidden = !s?.directSend?.available;
+    updateCount(Boolean(problem));
+}
+
+/** The byte counter and the Copy button's state. */
+function updateCount(blocked = !$("composer-problem").hidden) {
+    const text = $("composer-text").value;
+    const used = encoder.encode(text).length;
+    const over = used - MAX_REQUEST_TEXT_BYTES;
+    const count = $("composer-count");
+    count.textContent = `${used} of ${MAX_REQUEST_TEXT_BYTES} bytes${over > 0 ? `: ${over} byte${over === 1 ? "" : "s"} too long` : ""}`;
+    count.classList.toggle("sev-error", over > 0);
+    const empty = !text.trim() && draft?.intent !== "refresh";
+    const disabled = !draft || blocked || over > 0 || empty || copying;
+    $("composer-copy").disabled = disabled;
+    $("composer-send").disabled = disabled;
+}
+
+async function writeClipboard(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** Creates the request on the server from the open composer. Returns the response, or null after showing an error. */
+async function createFromDraft() {
+    if (!draft || $("composer-copy").disabled) return null;
+    copying = true;
+    updateCount();
+    const { intent, renderId, elementId } = draft;
+    $("composer-message").textContent = "Creating the request…";
+    const res = await act("create_request", { intent, text: $("composer-text").value, renderId, elementId });
+    copying = false;
+    if (!res.ok) {
+        $("composer-message").textContent = `${res.code}: ${res.message}${res.hint ? ` ${res.hint}` : ""}`;
+        updateCount();
+        return null;
+    }
+    chatTexts.set(res.requestId, res.chatText);
+    return res;
+}
+
+/** Asks the server to send an open request to Copilot. Progress then arrives through state.json. */
+async function sendToCopilot(requestId) {
+    const res = await act("request_agent", { requestId });
+    if (res.ok) sendErrors.delete(requestId);
+    else sendErrors.set(requestId, `${res.code}: ${res.message}${res.hint ? ` ${res.hint}` : ""}`);
+    return res;
+}
+
+async function sendRequest() {
+    if ($("composer-send").hidden) return;
+    const res = await createFromDraft();
+    if (!res) return;
+    closeComposer();
+    noticeOpen = true;
+    await sendToCopilot(res.requestId);
+    renderRequests(current, { force: true });
+    $("continue-notice").focus();
+}
+
+async function copyRequest() {
+    const res = await createFromDraft();
+    if (!res) return;
+    const copied = await writeClipboard(res.chatText);
+    copyOutcomes.set(res.requestId, copied ? "copied" : "blocked");
+    closeComposer();
+    noticeOpen = true;
+    renderRequests(current, { force: true });
+    if (copied) $("continue-notice").focus();
+    else {
+        const fallback = $(`fallback-${res.requestId}`);
+        fallback?.focus();
+        fallback?.select();
+    }
+}
+
+// --- The before/after workflow (stage 20) ---------------------------------------------------
+
+const UNAVAILABLE_TEXT = {
+    no_workspace: "there is no workspace folder",
+    git_missing: "git is not installed or not on the PATH",
+    not_a_repository: "the workspace is not a git repository",
+    no_commit: "the repository has no commit yet",
+    git_failed: "git could not read the last commit",
+};
+const COMPARISON_TITLE = { last_commit: "Last-commit comparison", chosen_baseline: "Comparison with a chosen baseline" };
+/** requestId -> "copied" | "blocked": what happened when this panel copied the baseline request. */
+const followUpOutcomes = new Map();
+/** requestId -> an error from show_render or use_new_baseline, shown in that request. */
+const lifecycleErrors = new Map();
+const errorText = (res) => `${res.code}: ${res.message}${res.hint ? ` ${res.hint}` : ""}`;
+
+function button(text, onClick) {
+    const b = el("button", { text, attrs: { type: "button" } });
+    b.addEventListener("click", onClick);
+    return b;
+}
+
+/** show_render: back to a request's render, with its item selected. Focus then goes to the selection. */
+async function showRequestRender(renderId, elementId, requestId = null) {
+    const res = await act("show_render", { renderId, elementId });
+    if (requestId) {
+        if (res.ok) lifecycleErrors.delete(requestId);
+        else lifecycleErrors.set(requestId, errorText(res));
+        renderRequests(current, { force: true });
+    } else if (!res.ok) {
+        $("composer-message").textContent = errorText(res);
+    }
+    if (res.ok) $("selection-heading").focus();
+    return res;
+}
+
+/** The comparison the canvas ran itself (LIFE-5, REV-5, REV-6). */
+function comparisonParts(c) {
+    const t = c.totals;
+    const parts = [el("h5", { text: COMPARISON_TITLE[c.label] ?? c.label })];
+    if (c.inconclusive.length) {
+        parts.push(el("p", { className: "note warn", text: "Inconclusive: the two renders were not made the same way, so differences may come from that." }),
+            el("ul", { className: "list" }, c.inconclusive.map((d) => listItem(d.message))));
+    }
+    parts.push(el("p", {
+        text: c.changes.length
+            ? `Resources: ${t.resources.added} added, ${t.resources.removed} removed, ${t.resources.changed} changed. `
+              + `Relationships: ${t.relationships.added} added, ${t.relationships.removed} removed, ${t.relationships.changed} with changed evidence.`
+            : "No changes in the compared fields.",
+    }));
+    if (c.changes.length) parts.push(el("ul", { className: "list changes" }, c.changes.map(changeItem)));
+    parts.push(el("p", { className: "muted small", text: c.coverage }));
+    return parts;
+}
+
+/** What the canvas itself received and checked for a change or refresh request (REV-8, VER-1 to VER-3). */
+function verifiedBox(r, s) {
+    const life = r.lifecycle;
+    const box = el("div", { className: "box verified", attrs: { role: "group", "aria-labelledby": `verified-${r.requestId}` } });
+    box.append(el("h4", { text: "Verified by the canvas", attrs: { id: `verified-${r.requestId}` } }));
+    const b = life.baseline;
+    box.append(el("p", {
+        text: b.status === "captured"
+            ? `Last commit: ${b.shortCommit} (read with git when the request was made).`
+            : `Last-commit comparison is unavailable: ${UNAVAILABLE_TEXT[b.reason] ?? b.reason}. `
+              + "A baseline Copilot submits anyway is labeled a chosen baseline, not the last commit.",
+    }));
+    if (life.headChanged) {
+        box.append(
+            el("p", { className: "note", text: `The last commit is now ${life.headChanged.shortCommit}. This request still compares with ${b.shortCommit}.` }),
+            el("div", { className: "tools" }, [button("Use the new commit as baseline", async () => {
+                const res = await act("use_new_baseline", { requestId: r.requestId });
+                if (res.ok) lifecycleErrors.delete(r.requestId);
+                else lifecycleErrors.set(r.requestId, errorText(res));
+                renderRequests(current, { force: true });
+            })]),
+        );
+    }
+    const base = life.slots.baseline;
+    if (!base) {
+        box.append(el("p", { text: "Baseline: not received yet." }));
+    } else if (!base.retained) {
+        box.append(el("p", { className: "note warn", text: `The baseline render ${base.renderId} is no longer kept (this canvas keeps the last 10 renders).` }));
+    } else {
+        const what = base.chosen ? `chosen by Copilot${base.shortRevision ? `: ${base.shortRevision}` : ""}` : `commit ${b.shortCommit}`;
+        box.append(el("p", {
+            text: `Baseline received (${what}).${base.renderId === s?.renderId ? "" : " Not shown."} `
+                + `Render ${base.renderId}, submitted by Copilot as the baseline for this request.`,
+        }));
+    }
+    if (life.baselineNeeded && life.followUpText) {
+        box.append(el("p", {
+            className: "note",
+            text: life.baselineNeeded === "evicted"
+                ? "To compare again, ask Copilot to render the same commit again."
+                : `Ask Copilot to render the new baseline, commit ${b.shortCommit}.`,
+        }));
+        const outcome = followUpOutcomes.get(r.requestId);
+        if (outcome === "copied") box.append(el("p", { text: COPIED_TEXT }));
+        if (outcome === "blocked") {
+            const id = `followup-${r.requestId}`;
+            const area = el("textarea", { attrs: { id, rows: "4", readonly: "" } });
+            area.value = life.followUpText;
+            box.append(el("label", { text: "Copying is blocked here. Select this text, copy it with Ctrl+C, and paste it into Copilot chat:", attrs: { for: id } }), area);
+        }
+        box.append(el("div", { className: "tools" }, [button("Copy baseline request", async () => {
+            const copied = await writeClipboard(life.followUpText);
+            followUpOutcomes.set(r.requestId, copied ? "copied" : "blocked");
+            renderRequests(current, { force: true });
+        })]));
+    }
+    const wt = life.slots.workingTree;
+    box.append(el("p", {
+        text: life.stale
+            ? "Potentially stale: no working-tree render for this request yet."
+            : `Working tree received: render ${wt.renderId}${wt.retained ? "" : " (no longer kept)"}, submitted by Copilot as the working tree for this request.`,
+    }));
+    if (life.comparison) box.append(...comparisonParts(life.comparison));
+    if (lifecycleErrors.has(r.requestId)) box.append(el("p", { className: "note warn", text: lifecycleErrors.get(r.requestId) }));
+    return box;
+}
+
+/** Only Copilot's own statements (report_interaction), never anything the canvas checked. */
+function reportedBox(r) {
+    const box = el("div", { className: "box claims", attrs: { role: "group", "aria-labelledby": `reported-${r.requestId}` } });
+    box.append(
+        el("h4", { text: "Reported by Copilot", attrs: { id: `reported-${r.requestId}` } }),
+        r.reported
+            ? el("p", { className: "reported", text: `Reported by Copilot: ${REPORTED_TEXT[r.reported.status] ?? r.reported.status}` })
+            : el("p", { className: "muted", text: "Nothing reported yet." }),
+    );
+    return box;
+}
+
+function requestItem(r, retained) {
+    const parts = [
+        el("h3", { text: `${INTENT_TITLE[r.intent]}: ${r.target.label}` }),
+        el("p", { className: "muted small", text: `Request ${r.requestId}` }),
+    ];
+    const outcome = copyOutcomes.get(r.requestId);
+    if (r.delivery) {
+        parts.push(el("p", { className: `delivery delivery-${r.delivery.state}`, text: deliveryText(r.delivery) }));
+        if (r.delivery.attention) parts.push(el("p", { className: "note", text: "Copilot needs your input in chat." }));
+    }
+    if (sendErrors.has(r.requestId)) parts.push(el("p", { className: "note warn", text: sendErrors.get(r.requestId) }));
+    if (outcome === "copied") {
+        parts.push(el("p", { text: COPIED_TEXT }));
+    } else if (outcome === "blocked") {
+        const id = `fallback-${r.requestId}`;
+        const box = el("textarea", { attrs: { id, rows: "6", readonly: "" } });
+        box.value = chatTexts.get(r.requestId) ?? "";
+        parts.push(
+            el("label", { text: "Copying is blocked here. Select this text, copy it with Ctrl+C, and paste it into Copilot chat:", attrs: { for: id } }),
+            box,
+        );
+    } else if (!r.delivery && !sendErrors.has(r.requestId)) {
+        parts.push(el("p", { className: "muted", text: "Created earlier. This panel cannot tell whether it was pasted into chat." }));
+    }
+    if (!retained.has(r.target.renderId)) {
+        parts.push(el("p", { className: "note warn", text: "The diagram this request is about is no longer kept. Copilot will be told it is unavailable." }));
+    } else if (current?.renderId && r.target.renderId !== current.renderId) {
+        parts.push(el("p", { className: "note", text: `The diagram now shows another render. This request is about ${r.target.label} in render ${r.target.renderId}.` }));
+    }
+    if (r.lifecycle) parts.push(verifiedBox(r, current));
+    parts.push(reportedBox(r));
+    const tools = el("div", { className: "tools" });
+    if (retained.has(r.target.renderId) && current?.renderId && r.target.renderId !== current.renderId) {
+        tools.append(button("Show the request's render again", () => showRequestRender(r.target.renderId, r.target.elementId, r.requestId)));
+    }
+    if (chatTexts.has(r.requestId)) {
+        const again = el("button", { text: "Copy again", attrs: { type: "button" } });
+        again.addEventListener("click", async () => {
+            const ok = await writeClipboard(chatTexts.get(r.requestId));
+            copyOutcomes.set(r.requestId, ok ? "copied" : "blocked");
+            renderRequests(current, { force: true });
+        });
+        tools.append(again);
+    }
+    // Only after a failure, or a refusal such as RATE_LIMITED, and only when the user asks: an unknown delivery is never resent.
+    const canRetry = r.delivery ? r.delivery.state === "failed" : sendErrors.has(r.requestId);
+    if (current?.directSend?.available && canRetry) {
+        const resend = el("button", { text: "Send again", attrs: { type: "button" } });
+        resend.addEventListener("click", async () => {
+            await sendToCopilot(r.requestId);
+            renderRequests(current, { force: true });
+        });
+        tools.append(resend);
+    }
+    const dismiss = el("button", { text: "Dismiss request", attrs: { type: "button" } });
+    dismiss.addEventListener("click", async () => {
+        const res = await act("dismiss_request", { requestId: r.requestId });
+        if (res.ok || res.code === "REQUEST_NOT_FOUND") {
+            chatTexts.delete(r.requestId);
+            copyOutcomes.delete(r.requestId);
+            sendErrors.delete(r.requestId);
+            followUpOutcomes.delete(r.requestId);
+            lifecycleErrors.delete(r.requestId);
+        }
+        renderRequests(current, { force: true });
+    });
+    tools.append(dismiss);
+    parts.push(tools);
+    return el("li", { attrs: { "data-request": r.requestId } }, parts);
+}
+
+/** Open requests and the Continue in Copilot chat notice. Rebuilt only when their content changes. */
+function renderRequests(s, { force = false } = {}) {
+    const list = s?.requests ?? [];
+    const retained = retainedIds(s);
+    const key = JSON.stringify([list, [...retained], [...copyOutcomes], [...sendErrors], [...followUpOutcomes], [...lifecycleErrors],
+        Boolean(s?.directSend?.available), s?.renderId ?? null]);
+    if (force || key !== requestsKey) {
+        requestsKey = key;
+        $("requests-section").hidden = !list.length;
+        $("requests").replaceChildren(...list.map((r) => requestItem(r, retained)));
+    }
+    if (!list.length) noticeOpen = false;
+    $("continue-notice").hidden = !noticeOpen;
+    const reported = list.some((r) => r.reported?.status === "user_input_required");
+    const asking = list.some((r) => r.delivery?.attention);
+    $("continue-text").textContent = asking ? "Copilot needs your input in chat."
+        : reported ? "Copilot reported that it needs your answer in chat." : "";
+}
+
+$("intents").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-intent]");
+    if (button) openComposer(button.dataset.intent, button);
+});
+$("composer-text").addEventListener("input", () => updateCount());
+$("composer-copy").addEventListener("click", copyRequest);
+$("composer-send").addEventListener("click", sendRequest);
+$("composer-retarget").addEventListener("click", () => {
+    const sel = current?.selection;
+    if (!draft || !sel) return;
+    Object.assign(draft, { renderId: sel.renderId, elementId: sel.detail.id, label: elementTitle(sel.detail) });
+    renderComposer(current);
+    $("composer-text").focus();
+});
+
+function cancelComposer() {
+    const opener = closeComposer();
+    (opener?.isConnected && !opener.closest("[hidden]") ? opener : $("outline-search")).focus();
+}
+$("composer-cancel").addEventListener("click", cancelComposer);
+$("composer-show").addEventListener("click", () => draft && showRequestRender(draft.renderId, draft.elementId));
+$("composer-section").addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+        event.preventDefault();
+        cancelComposer();
+    }
+});
+$("continue-dismiss").addEventListener("click", () => {
+    noticeOpen = false;
+    renderRequests(current);
+    $("requests-heading").focus();
+});
 
 // --- Publish ---------------------------------------------------------------------------
 
@@ -643,6 +1110,8 @@ function render(s) {
     renderViewFile(s);
     renderOutline(s);
     renderSelection(s);
+    renderComposer(s);
+    renderRequests(s);
     renderPublish(s);
     renderCompare(s);
 

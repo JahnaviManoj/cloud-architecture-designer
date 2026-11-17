@@ -31,8 +31,10 @@ const PROMPTS = {
 const NEXT_STEP = {
     ask: "Answer in chat.",
     change: "Investigate the chart's templates, helpers and values before proposing an edit, explain the change, "
-        + "and edit files only when the user authorizes it. Never install or upgrade a release.",
-    refresh: "Render the chart again with the same inputs and submit it to the canvas.",
+        + "and edit files only when the user authorizes it. Never install or upgrade a release. "
+        + "After an edit, submit two renders with this requestId: role baseline for the commit in lifecycle.baseline.commit "
+        + "(rendered in a temporary checkout), and role working_tree for the files as they are now.",
+    refresh: "Render the chart again with the same inputs and submit it to the canvas with this requestId and role working_tree.",
 };
 
 /**
@@ -62,10 +64,12 @@ export class RequestStore {
 
     /**
      * Opens a request. `target` is { renderId, elementId, label }, already
-     * resolved by the caller against a retained render.
+     * resolved by the caller against a retained render. `pair` is that render's
+     * { release, profile }; `lifecycle` is the before/after state of a change or
+     * refresh request (lifecycle.mjs), or null for a question.
      * @throws {CodedError} REQUEST_LIMIT when the request's slot is taken
      */
-    create({ intent, text, target }) {
+    create({ intent, text, target, pair = null, lifecycle = null }) {
         const slot = slotOf(intent);
         const taken = [...this.#open.values()].find((r) => slotOf(r.intent) === slot);
         if (taken) {
@@ -83,6 +87,11 @@ export class RequestStore {
             target: { ...target },
             createdAt: this.#now().toISOString(),
             reported: null,
+            /** Direct-send progress ({ state, at, reason?, attention? }), or null when never sent. */
+            delivery: null,
+            /** Release and profile of the target render: associated renders must match (ACT-5). */
+            pair: pair && { release: pair.release, profile: pair.profile },
+            lifecycle,
         };
         this.#open.set(request.requestId, request);
         return request;
@@ -110,10 +119,16 @@ export class RequestStore {
         this.#open.delete(requestId);
     }
 
+    /** Open requests, oldest first. */
+    all() {
+        return [...this.#open.values()];
+    }
+
     /** Open requests for state.json, without the user's words. */
     list() {
-        return [...this.#open.values()].map(({ requestId, intent, target, createdAt, reported }) => ({
-            requestId, intent, target: { ...target }, createdAt, reported: reported && { ...reported },
+        return [...this.#open.values()].map(({ requestId, intent, target, createdAt, reported, delivery, lifecycle }) => ({
+            requestId, intent, target: { ...target }, createdAt, reported: reported && { ...reported }, delivery: delivery && { ...delivery },
+            lifecycle: lifecycle && structuredClone(lifecycle),
         }));
     }
 }

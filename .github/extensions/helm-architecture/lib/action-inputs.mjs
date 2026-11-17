@@ -167,3 +167,40 @@ export function validateReportInput(input) {
     }
     return value;
 }
+
+// --- The before/after workflow ------------------------------------------------------
+
+const ROLE_VALUES = ["baseline", "working_tree"];
+
+/**
+ * submit_manifests' optional association: { requestId, role } next to contractPath (ACT-5).
+ * Both or neither. Returns { input, association }: `input` without the two fields, so the
+ * submission itself is validated exactly as before (COMPAT-4), and association or null.
+ */
+export function validateAssociationInput(input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return { input, association: null };
+    const has = (k) => Object.hasOwn(input, k);
+    if (!has("requestId") && !has("role")) return { input, association: null };
+    if (!has("requestId") || !has("role")) {
+        throw new CodedError("INVALID_INPUT", "requestId and role go together: pass both to tie a render to a canvas request, or neither.");
+    }
+    const id = requestId(input.requestId);
+    if (!ROLE_VALUES.includes(input.role)) {
+        throw new CodedError("INVALID_INPUT", `role must be one of ${ROLE_VALUES.join(", ")}.`);
+    }
+    const { requestId: _id, role, ...rest } = input;
+    return { input: rest, association: { requestId: id, role } };
+}
+
+/** show_render (panel only): { renderId, elementId? }. */
+export function validateShowRenderInput(input) {
+    const value = objectInput(input, ["renderId", "elementId"]);
+    if (typeof value.renderId !== "string" || !RENDER_ID.test(value.renderId)) {
+        throw new CodedError("INVALID_INPUT", "renderId is required: a retained render's ID.");
+    }
+    if (value.elementId !== undefined
+        && (typeof value.elementId !== "string" || !value.elementId || value.elementId.length > MAX_ID_LENGTH || !isPrintable(value.elementId))) {
+        throw new CodedError("INVALID_INPUT", "elementId must be a resource ID or relationship ID from the outline.");
+    }
+    return { renderId: value.renderId, elementId: value.elementId };
+}

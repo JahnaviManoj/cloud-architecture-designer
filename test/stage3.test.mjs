@@ -156,7 +156,8 @@ test("submit_manifests, inspect_graph and set_view are registered with strict sc
     canvases.push(c);
     const byName = Object.fromEntries(c.options.actions.map((a) => [a.name, a]));
     assert.deepEqual(byName.submit_manifests.inputSchema.required, ["contractPath"]);
-    assert.deepEqual(Object.keys(byName.submit_manifests.inputSchema.properties), ["contractPath"]);
+    // Stage 20 (D6) added two optional inputs; contractPath alone stays the only required one (COMPAT-4).
+    assert.deepEqual(Object.keys(byName.submit_manifests.inputSchema.properties), ["contractPath", "requestId", "role"]);
     assert.deepEqual(byName.inspect_graph.inputSchema.required, ["renderId"]);
     assert.deepEqual(Object.keys(byName.inspect_graph.inputSchema.properties), ["renderId", "id", "cursor"]);
     assert.deepEqual(byName.set_view.inputSchema.required, ["expectedRevision", "changes"]);
