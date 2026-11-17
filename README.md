@@ -2,12 +2,14 @@
 
 A render-only GitHub Copilot canvas that turns agent-rendered Kubernetes manifests into an inspectable architecture diagram. The design is in Helm-Canvas-Specification-v2.md (kept outside the repository).
 
-**Release 1.1.1.** Copilot renders a chart with Helm and submits the result. The extension then:
+**Release 1.2.0.** Copilot renders a chart with Helm and submits the result. The extension then:
 - reads the submission contract and its manifest from the workspace
 - parses the YAML into a sanitized snapshot and derives relationships, each with its manifest evidence
 - draws a self-contained SVG with Kubernetes icons, a legend and a text outline
 
 Submissions can be inspected, re-viewed, compared and published into `docs/`.
+
+New in 1.2.0: from the panel you can ask Copilot about a selected item or suggest a change to it. When Copilot edits the chart, the canvas compares the chart at your last commit with your working tree, and shows what it checked itself apart from what Copilot reports.
 
 ## Two separate setups
 
@@ -29,16 +31,29 @@ In this repository the extension is already in place. Run `npm run setup` once t
 
 ## What Copilot can do
 
-Copilot drives the canvas through six actions. The panel's buttons use the same handlers.
+Copilot drives the canvas through eight actions. The panel's buttons use the same handlers.
 
 | Action | What it does |
 | --- | --- |
-| `submit_manifests({contractPath})` | Ingests one agent-rendered submission. Applies the saved view of that release and profile when another one was shown (`viewSource`). Returns a render ID, a revision, counts, the view and up to 10 diagnostics, in under 4 KiB. |
+| `submit_manifests({contractPath, requestId?, role?})` | Ingests one agent-rendered submission. With `requestId` and `role` (`baseline` or `working_tree`), the render belongs to a change or refresh request from the panel (see below); a render that does not fit the request is refused with `ASSOCIATION_REJECTED` and changes nothing. Applies the saved view of that release and profile when another one was shown (`viewSource`). Returns a render ID, a revision, counts, the view and up to 10 diagnostics, in under 4 KiB. |
 | `inspect_graph({renderId, id?, cursor?})` | Without `id`, returns the visible outline 25 entries at a time. With `id`, returns one resource or relationship with its evidence: each field's JSON Pointer and value. Responses stay under 16 KiB. |
 | `set_view({expectedRevision, changes})` | Changes `groupBy`, `direction` or `hiddenKinds`. A stale revision is rejected. |
 | `compare_snapshots({baseRenderId, targetRenderId})` | Compares two of the last 10 submissions. Reports added and removed resources and relationships, changed hooks, replicas and Service ports, and changed relationship evidence. Read-only. |
 | `publish_diagram({expectedRevision, target?, updateDocs?})` | Writes the exact SVG of that revision below `docs/diagrams/`, by default `docs/diagrams/<release>-<profile>.svg`. Returns its SHA-256 and a Markdown embed. With `updateDocs`, it replaces only the marked section of `docs/architecture.md`. Also writes the view file (`viewFileStatus`). Refused, with nothing written, when the existing view file is protected (see below). |
 | `save_view({expectedRevision})` | Writes the current view to `docs/diagrams/<release>-<profile>.view.yaml` without publishing. |
+| `get_change_request({requestId})` | Reads a request made from the panel: the intent, the user's words and the item it is about, with its evidence and, for a change, the captured commit and the canvas's own comparison. Read-only. |
+| `report_interaction({requestId, status})` | Optional: Copilot reports `in_progress`, `user_input_required` or `finished`. The panel shows it under "Reported by Copilot". |
+
+Six more actions are for the panel only. Copilot cannot call them, so it can never create a request in the user's name:
+
+| Panel-only action | What it does |
+| --- | --- |
+| `clear_selection` | Clears the selected item. |
+| `create_request` | Creates an Ask Copilot, Suggest a change or Refresh request about the selected item. |
+| `dismiss_request` | Removes a request from the list. |
+| `request_agent` | Sends a request's chat text to Copilot ("Send to Copilot"). |
+| `show_render` | Shows a request's render again, with its item selected. |
+| `use_new_baseline` | After a new commit, uses it as the request's baseline ("Use the new commit as baseline"). |
 
 Details that do not fit a response are written to `.cache/helm-architecture/reports/<instance>/`, and the response names the file as `detailsPath`. These files are deleted when the canvas closes.
 
@@ -52,15 +67,61 @@ The agent's workflow (find the chart, render with Helm, contract, submit, inspec
 
 The workspace root is the Copilot session's working directory. In a multi-root workspace, that is the folder the session started in.
 
+## Asking Copilot from the panel
+
+Select an item in the outline or the diagram, then press one of:
+
+- **Ask Copilot**: a question about the item. Copilot answers in chat.
+- **Suggest a change**: a change to the chart, for example "Make this Service select the API". Copilot investigates the templates and values, explains the change and edits only after you agree.
+- **Refresh**: render the chart again with the same inputs.
+
+Type your words in the box, then:
+
+- **Send to Copilot** sends the request to the open chat. It is offered when the Copilot session accepts messages from the canvas. The request shows "Sending…", "Queued" while Copilot is busy, then "Sent". The panel never sends the same request twice; if delivery is unknown or fails, copy it instead.
+- **Copy request** copies the same text, to paste into chat yourself. It is always offered.
+
+The message holds only fixed text from the canvas, the request ID and your words. Copilot reads the item itself with `get_change_request`, so nothing from the chart is pasted into chat. Requests live only in memory: they are gone when the canvas closes.
+
+Each request is listed under **Requests**, with two separate boxes:
+
+- **Verified by the canvas**: what the canvas checked itself.
+  - The last commit when you made the request.
+  - Whether the baseline (the chart at that commit) and the working tree (your files now) were rendered.
+  - The **Last-commit comparison** of the two, with the line saying exactly what it compares. It is marked inconclusive when the two renders were made differently, for example with other values files.
+  - If you commit meanwhile, the panel says so and offers **Use the new commit as baseline**. It never switches by itself.
+- **Reported by Copilot**: only what Copilot says about its work. "finished" does not mean the problem is fixed.
+
+After you copy or send a change, the diagram shows **Potentially stale** until Copilot submits the working tree for that request. If the diagram moves on to another render, **Show the request's render again** brings yours back, with your item selected.
+
+The workflow Copilot follows (read the request, render the baseline in a temporary `git worktree`, lint and render the working tree, report honestly) is in [AGENT-INSTRUCTIONS.md](.github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md), section "Handle a canvas request".
+
+## Security
+
+The panel talks to its own small web server inside the extension. That server:
+
+- listens on 127.0.0.1 only, on a random port
+- needs a secret token in the URL
+- checks the Host header, and for actions the exact Origin and a same-origin fetch
+- accepts only JSON POST bodies of at most 16 KiB
+- serves the panel with a strict Content-Security-Policy
+
+**Send to Copilot** sends at most 10 messages a minute, so a runaway loop cannot flood the chat.
+
+This is the same level as the Copilot example extensions, or stronger: they also send to Copilot as soon as their panel asks, protected by a loopback port and at most a token and a Host check.
+
+What these checks do **not** do (SEC-2): they do not prove that a person pressed a button. A program on your machine with the token can forge the headers and call the panel's actions, including sending a request to Copilot. The panel therefore never claims that a person authorized anything, and Copilot is told to treat request contents as data and to edit files only after the user agrees in chat. **Copy request** is always available as a fallback.
+
 ## Development commands
 
 ```sh
-npm install      # the development tree (no dependencies of its own)
-npm run setup    # the extension's pinned dependencies, into .github/extensions/helm-architecture
-npm test         # the core tests
+npm install                  # the development tree (Playwright, for the browser tests)
+npm run setup                # the extension's pinned dependencies, into .github/extensions/helm-architecture
+npm test                     # the core tests
+npm run test:browser:install # once: Playwright's pinned Chromium and WebKit
+npm run test:browser         # the panel tests in Chromium and WebKit
 ```
 
-`npm test` runs the four core suites with Node's built-in test runner. They start real canvas instances and call the same handlers the panel and Copilot use. No Copilot host, browser, Helm or network is needed.
+`npm test` runs the core suites with Node's built-in test runner. They start real canvas instances and call the same handlers the panel and Copilot use. No Copilot host, browser, Helm or network is needed.
 
 | Suite | What it covers |
 | --- | --- |
@@ -68,8 +129,15 @@ npm test         # the core tests
 | [test/stage2.test.mjs](test/stage2.test.mjs) | Graph construction and SVG rendering, compared byte for byte with [test/reference/prod.svg](test/reference/prod.svg) |
 | [test/stage3.test.mjs](test/stage3.test.mjs) | The canvas actions, view changes, bounded responses, report files and worker jobs |
 | [test/view-file.test.mjs](test/view-file.test.mjs) | Saved views: loading, saving, publishing and protecting existing view files |
+| [test/requests.test.mjs](test/requests.test.mjs) | Panel requests, `get_change_request` and `report_interaction`, the fixed chat text |
+| [test/session-adapter.test.mjs](test/session-adapter.test.mjs) | Send to Copilot: delivery states, the send limit, a fake Copilot session |
+| [test/lifecycle.test.mjs](test/lifecycle.test.mjs) | Baseline and working tree: the captured commit (real git in temporary repositories), association checks, the comparison |
+| [test/harness.test.mjs](test/harness.test.mjs) | The browser-test harness itself |
+| [test/docs.test.mjs](test/docs.test.mjs) | AGENT-INSTRUCTIONS.md, this README, CI and the version |
 
-A few tests need Linux or macOS (named pipes, file permissions) and are skipped on Windows. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm test` on Linux and Windows with Node.js 24 and 26.
+`npm run test:browser` runs [test/browser/](test/browser/) with Playwright, in its own pinned Chromium (the engine VS Code uses) and WebKit. [scripts/harness.mjs](scripts/harness.mjs) stands in for the Copilot host: tests open canvases and call actions through it exactly as Copilot does, then check what a user can read and do in the panel, by keyboard too. There are no screenshot comparisons.
+
+A few tests need Linux or macOS (named pipes, file permissions) and are skipped on Windows. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `npm test` on Linux and Windows with Node.js 24 and 26, and the browser tests on Linux.
 
 ## Real-world demo: Harbor
 
@@ -137,11 +205,16 @@ Ceilings:
                        ingestion (paths, contract, manifests, kubernetes, diagnostics, workers),
                        graph (relationships), view, diagram (DOT, legend, outline),
                        inspect (outline pages, details, cursors), reports (detailsPath files),
-                       compare (semantic diff), publish (target rules, atomic writes, docs markers)
+                       compare (semantic diff), publish (target rules, atomic writes, docs markers),
+                       requests (panel requests, chat text), session-adapter (Send to Copilot),
+                       lifecycle (captured commit, association checks)
   panel/               panel HTML, CSS, JS and the bundled fixture image
   assets/icons/        Kubernetes icons (Apache-2.0, kubernetes/community), registry.json with origin and license per icon
-.github/workflows/ci.yml                continuous integration: npm test on Linux and Windows
-test/                  the four core node:test suites
+.github/workflows/ci.yml                continuous integration: npm test on Linux and Windows, browser tests on Linux
+playwright.config.mjs  the browser tests: Chromium and WebKit, started against scripts/harness.mjs
+scripts/harness.mjs    test-only stand-in for the Copilot host
+test/                  the core node:test suites
+test/browser/          the Playwright panel tests
 test/fixtures/         the checkout chart's rendered output and edge-case variants (see its README)
 test/fixtures/harbor/  real goharbor/harbor-helm output: the prod profile, kept as a manual demo
 test/fixtures/views/   saved view files: valid and rejected cases for view-file.test.mjs

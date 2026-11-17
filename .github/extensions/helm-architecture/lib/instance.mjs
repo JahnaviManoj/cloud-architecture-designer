@@ -1149,7 +1149,7 @@ export class CanvasInstance {
         if (expectedRevision !== this.revision) {
             throw new CodedError("STALE_REVISION",
                 `expectedRevision is ${expectedRevision}, but the canvas is at revision ${this.revision}.`, {
-                    hint: "Check the current view with inspect_graph, then retry with its revision.",
+                    hint: "The user may have switched renders: this response's renderId is the active one. Check it is still the render you meant, then retry with this revision.",
                 });
         }
     }

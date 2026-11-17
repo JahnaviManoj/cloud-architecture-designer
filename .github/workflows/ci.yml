@@ -3,6 +3,11 @@
 #   unit   the core tests (npm test) on Linux and Windows, Node.js 24 and 26.
 #          Needs no Helm, browser, Copilot host or network. Some tests only run
 #          on Linux (named pipes, file permissions); this job is where they run.
+#
+#   browser the panel tests (npm run test:browser) in Playwright's pinned
+#          Chromium and WebKit, on Linux. They drive the real panel through the
+#          test harness (scripts/harness.mjs); no Copilot host, Helm or network
+#          beyond the browser download is needed.
 
 name: ci
 
@@ -33,3 +38,17 @@ jobs:
       - run: npm ci
       - run: npm run setup
       - run: npm test
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm run setup
+      # The browser builds pinned by @playwright/test, with the system libraries they need.
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:browser

@@ -15,18 +15,18 @@ import { DEFAULT_SEND_TIMEOUT_MS, DirectSender } from "./session-adapter.mjs";
 export const CANVAS_ID = "helm-architecture";
 
 const SUBMIT_DESCRIPTION = [
-    "Draws Kubernetes manifests that you rendered with Helm in the open Helm Architecture canvas. Pass only contractPath.",
+    "Draws Kubernetes manifests that you rendered with Helm in the open Helm Architecture canvas. Pass contractPath.",
     "Before calling: (1) create a NEW directory .cache/helm-architecture/<release>-<profile>-<n>/ in the workspace;",
     "(2) run `helm template <release> <chart> --namespace <ns> --dry-run=client --include-crds -f <values> ...` with the values files in precedence order, writing stdout to manifests.yaml in that directory (on Windows redirect through cmd /c \"... > manifests.yaml\", because PowerShell's > re-encodes the output);",
     "(3) check that Helm exited with status 0. If it failed, explain the error and do not submit;",
     "(4) write contract.json LAST: {\"schemaVersion\":1,\"manifestPath\":\"manifests.yaml\",\"provenance\":{\"producer\":\"helm\",\"producerVersion\":\"<helm version>\",\"chart\":\"<chart path>\",\"release\":\"<release>\",\"profile\":\"<profile>\",\"namespace\":\"<ns>\",\"values\":[\"<values files in order>\"],\"sourceRevision\":null,\"generatedAt\":\"<RFC 3339 time>\",\"mode\":\"client\"}}.",
     "release and profile must match ^[a-z][a-z0-9-]{0,39}$. No other fields are accepted.",
-    "For a canvas change or refresh request, also pass requestId and role (see their descriptions); the canvas then compares baseline and working tree itself. A mismatch is ASSOCIATION_REJECTED and changes nothing.",
+    "For a canvas change or refresh request, also pass requestId and role; the canvas then compares baseline and working tree (a mismatch is ASSOCIATION_REJECTED and changes nothing).",
     "The saved view in docs/diagrams/<release>-<profile>.view.yaml is applied automatically when another release or profile was shown (viewSource says which view was used); an invalid view file fails the submission with a VIEW_FILE_ code.",
     "Returns renderId and revision (use them with inspect_graph and set_view), node and edge counts, diagnosticCount (the full total) and up to 10 diagnostics;",
     "when there are more, detailsPath names a workspace JSON file listing them. That file keeps at most 1000; diagnosticsRetainedTruncated:true means more were produced.",
     "The diagram shows declared, client-rendered configuration, not live cluster state.",
-    "Full workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md.",
+    "Full workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md (canvas requests: section \"Handle a canvas request\").",
 ].join(" ");
 
 const INSPECT_DESCRIPTION = [
@@ -45,7 +45,7 @@ const SET_VIEW_DESCRIPTION = [
     "changes may contain any of: groupBy (\"namespace\" or \"none\"), direction (\"TB\" top to bottom or \"LR\" left to right),",
     "hiddenKinds (the complete list of case-sensitive Kubernetes kinds to hide, for example [\"Secret\",\"ConfigMap\"]; [] shows every kind). Omitted fields keep their current value.",
     "A change returns the next revision with the same renderId; an identical view returns changed:false.",
-    "STALE_REVISION means the canvas moved on: read the revision with inspect_graph and retry. NOT_READY means no successful submission is current.",
+    "STALE_REVISION means the canvas moved on (a new submission, or the user switched renders in the panel): its renderId is the active render, so check it is still the one you meant, then retry with its revision. NOT_READY means no successful submission is current.",
     "Hidden resources are counted in the hidden totals and remain inspectable by id.",
 ].join(" ");
 
@@ -60,7 +60,8 @@ const COMPARE_DESCRIPTION = [
 
 const PUBLISH_DESCRIPTION = [
     "Saves the image the Helm Architecture canvas shows at expectedRevision into the workspace, byte for byte, as an SVG below docs/diagrams/.",
-    "Pass the latest revision from submit_manifests or set_view. Fails with STALE_REVISION if the canvas has moved on, and NOT_READY if the last submission failed.",
+    "Pass the latest revision from submit_manifests or set_view. NOT_READY means the last submission failed.",
+    "STALE_REVISION means the canvas moved on, also when the user switched renders in the panel: its renderId is the active render, so check it is the one to publish before retrying.",
     "target defaults to docs/diagrams/<release>-<profile>.svg. Returns imagePath, svgSha256 and a Markdown embed relative to docs/architecture.md.",
     "With updateDocs:true, it also replaces only the lines between <!-- helm-architecture:<release>-<profile>:start --> and the matching :end --> line in docs/architecture.md;",
     "docsStatus says what happened (updated, unchanged, missing_or_ambiguous, conflict, write_failed, cancelled if the canvas was closed first). It never adds markers: if they are missing, give the user the snippet.",
@@ -84,6 +85,7 @@ const GET_REQUEST_DESCRIPTION = [
     "For a change request, investigate the chart's templates, helpers and values before proposing an edit: a manifest field does not map directly to one source line. Edit only when the user authorizes it.",
     "Errors: REQUEST_NOT_FOUND (unknown, dismissed, or the canvas was closed) and TARGET_UNAVAILABLE (the render was evicted: ask the user to select the item again).",
     "Long details are cut; detailsPath then names a workspace JSON file with the complete detail.",
+    "Workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md, section \"Handle a canvas request\".",
 ].join(" ");
 
 const REPORT_DESCRIPTION = [
@@ -91,6 +93,7 @@ const REPORT_DESCRIPTION = [
     "status is one of: in_progress while you work on it; user_input_required when you asked the user a question in chat (keep the question itself in chat);",
     "finished when your turn on it is done. finished does not mean the problem is fixed: only a new submit_manifests changes the diagram.",
     "The panel shows it labelled as reported by Copilot. Unknown or dismissed requestIds are rejected with REQUEST_NOT_FOUND.",
+    "Workflow: .github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md, section \"Handle a canvas request\".",
 ].join(" ");
 
 /** The release version from the extension's package.json, or null if it cannot be read. */
