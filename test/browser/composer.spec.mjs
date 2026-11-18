@@ -139,6 +139,29 @@ test("INT-2: keyboard focus on an outline item survives a redraw", async ({ page
     await expect(outlineItem(page, "Ingress checkout")).toBeFocused();
 });
 
+test("INT-2: on a wide panel a long outline scrolls in its card and keeps its place when an item is selected", async ({ page }) => {
+    const canvas = await openCanvas();
+    opened.push(canvas);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(canvas.url);
+    expect((await canvas.submit("test/fixtures/harbor/prod/contract.json")).ok).toBe(true);
+    await expect(page.locator("#outline-count")).toHaveText("35 resources, the same as the image.");
+
+    const box = page.locator("#outline");
+    const { client, scroll } = await box.evaluate((e) => ({ client: e.clientHeight, scroll: e.scrollHeight }));
+    expect(scroll).toBeGreaterThan(client); // the list is longer than its card, so the card scrolls
+
+    // Selecting redraws the outline; the list must not jump back to the top.
+    const item = outlineItem(page, "Ingress harbor-ingress");
+    await item.scrollIntoViewIfNeeded();
+    const before = await box.evaluate((e) => e.scrollTop);
+    expect(before).toBeGreaterThan(0);
+    await item.click();
+    await expect(page.getByRole("region", { name: "Selected" }).getByRole("heading", { name: "Ingress harbor-ingress", exact: true })).toBeVisible();
+    expect(await box.evaluate((e) => e.scrollTop)).toBe(before);
+    await expect(item).toBeInViewport();
+});
+
 test("INT-4: searching and navigating create no request and leave the image alone", async ({ page }) => {
     const { state } = await openProd(page);
     const before = await state();
@@ -237,10 +260,38 @@ test("INT-3: a second change request waits until the first is dismissed", async 
     await page.getByRole("button", { name: "Suggest a change", exact: true }).click();
     await requestText(page).fill("first");
     await copyButton(page).click();
+    // Wait for the copy to finish, as a person would; the race itself is covered by the next test.
+    await expect(page.getByRole("region", { name: "Requests" }).getByRole("heading", { name: "Suggest a change: Service checkout" })).toBeVisible();
     await page.getByRole("button", { name: "Suggest a change", exact: true }).click();
     await requestText(page).fill("second");
     await expect(composer(page)).toContainText("A change request is already open.");
     await expect(copyButton(page)).toBeDisabled();
+});
+
+test("a composer opened while a copy is still in flight is not closed when the copy finishes", async ({ page }) => {
+    await openProd(page);
+    // Hold create_request until the second composer is open, so the race happens every run.
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route("**/actions/create_request", async (route) => {
+        await held;
+        await route.continue();
+    });
+    await select(page, "Service checkout");
+    await page.getByRole("button", { name: "Suggest a change", exact: true }).click();
+    await requestText(page).fill("first");
+    await copyButton(page).click();
+    await page.getByRole("button", { name: "Ask Copilot", exact: true }).click();
+    await requestText(page).fill("second");
+    release();
+
+    // The first request is created and copied ...
+    await expect(page.getByRole("region", { name: "Requests" }).getByRole("heading", { name: "Suggest a change: Service checkout" })).toBeVisible();
+    expect(await page.evaluate(() => window.__copied)).toEqual([expect.stringContaining("first")]);
+    // ... and the composer the user opened afterwards stays open, with their text and the focus.
+    await expect(page.getByRole("region", { name: "Ask Copilot" })).toBeVisible();
+    await expect(requestText(page)).toHaveValue("second");
+    await expect(requestText(page)).toBeFocused();
 });
 
 test("a status reported by Copilot is labelled as Copilot's report", async ({ page }) => {

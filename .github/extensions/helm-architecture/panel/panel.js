@@ -634,12 +634,14 @@ async function createFromDraft() {
     if (!draft || $("composer-copy").disabled) return null;
     copying = true;
     updateCount();
+    const started = draft;
     const { intent, renderId, elementId } = draft;
     $("composer-message").textContent = "Creating the request…";
     const res = await act("create_request", { intent, text: $("composer-text").value, renderId, elementId });
     copying = false;
     if (!res.ok) {
-        $("composer-message").textContent = `${res.code}: ${res.message}${res.hint ? ` ${res.hint}` : ""}`;
+        // The user may have opened a new composer meanwhile; the error belongs to the old one.
+        if (draft === started) $("composer-message").textContent = `${res.code}: ${res.message}${res.hint ? ` ${res.hint}` : ""}`;
         updateCount();
         return null;
     }
@@ -655,25 +657,37 @@ async function sendToCopilot(requestId) {
     return res;
 }
 
+/**
+ * Copy and Send wait for the server and the clipboard. If the user opens a new composer
+ * meanwhile (an intent button), that composer is theirs: only the one that was copied or
+ * sent is closed, and the focus is left where the user put it.
+ */
+function closeComposerIfStill(started) {
+    if (draft === started) closeComposer();
+}
+
 async function sendRequest() {
     if ($("composer-send").hidden) return;
+    const started = draft;
     const res = await createFromDraft();
     if (!res) return;
-    closeComposer();
+    closeComposerIfStill(started);
     noticeOpen = true;
     await sendToCopilot(res.requestId);
     renderRequests(current, { force: true });
-    $("continue-notice").focus();
+    if (!draft) $("continue-notice").focus();
 }
 
 async function copyRequest() {
+    const started = draft;
     const res = await createFromDraft();
     if (!res) return;
     const copied = await writeClipboard(res.chatText);
     copyOutcomes.set(res.requestId, copied ? "copied" : "blocked");
-    closeComposer();
+    closeComposerIfStill(started);
     noticeOpen = true;
     renderRequests(current, { force: true });
+    if (draft) return;
     if (copied) $("continue-notice").focus();
     else {
         const fallback = $(`fallback-${res.requestId}`);
