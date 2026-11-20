@@ -103,7 +103,7 @@ async function open(ws) {
     const panel = async (name, input) => (await panelPost(url, name, input)).json;
     const submit = (contractPath, extra = {}) => agent("submit_manifests", { contractPath, ...extra });
     const state = async () => (await http(url, { path: "state.json" })).json;
-    return { canvas: c, ws, url, agent, panel, submit, state };
+    return { canvas: c, ws, url, agent, panel, submit, state, instance: await c.instances.get(instanceId) };
 }
 
 function http(url, { method = "GET", path = "", headers = {}, body } = {}) {
@@ -361,6 +361,40 @@ test("D8: Use the new commit as baseline records it, empties the baseline slot, 
     assert.equal(old.code, "ASSOCIATION_REJECTED");
     ok(await baselineOf(h, variant(h.ws, "prod-broken-selector", "base2", { sourceRevision: next })));
     assert.equal((await h.req()).lifecycle.comparison.label, "last_commit");
+});
+
+test("ACT-5: a baseline parsed for the old commit does not fill the slot after Use the new commit as baseline", async () => {
+    const h = await withChange();
+    // Hold the parse: it finishes only when the test says so. No production hook is needed.
+    const jobs = h.instance.parseJobs;
+    const realParse = jobs.parse.bind(jobs);
+    let entered;
+    const parseEntered = new Promise((r) => { entered = r; });
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    jobs.parse = async (...args) => {
+        entered();
+        const result = await realParse(...args);
+        await gate;
+        return result;
+    };
+    const retainedBefore = h.instance.snapshots.size;
+
+    // A baseline for commit A passes the first check, then waits in the parser.
+    const pending = baselineOf(h, variant(h.ws, "prod-broken-selector", "base", { sourceRevision: h.head }));
+    await parseEntered;
+    // Meanwhile the user moves the request to commit B.
+    const next = commitMore(h.ws);
+    ok(await h.panel("use_new_baseline", { requestId: h.requestId }));
+    release();
+
+    const res = await pending;
+    assert.equal(res.code, "ASSOCIATION_REJECTED", JSON.stringify(res));
+    const life = (await h.req()).lifecycle;
+    assert.equal(life.baseline.commit, next);
+    assert.equal(life.slots.baseline, null, "the commit A render must not fill the commit B slot");
+    assert.equal(life.baselineNeeded, "new_commit");
+    assert.equal(h.instance.snapshots.size, retainedBefore, "the rejected render is not retained");
 });
 
 // --- Comparison (LIFE-3, LIFE-5, REV-5, REV-6) -------------------------------------------------

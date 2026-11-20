@@ -619,8 +619,9 @@ export class CanvasInstance {
                 err?.hint, all.slice(0, MAX_RETAINED_DIAGNOSTICS), all.length));
         }
         if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
-        // The request may have been dismissed while the baseline was parsed.
+        // The request may have been dismissed, or moved to a new commit (D8), while the baseline was parsed.
         const request = this.#associatedRequest(association.requestId);
+        checkAssociation({ ...association, pair: request.pair, lifecycle: request.lifecycle }, snapshot.provenance);
         const life = request.lifecycle;
         this.#retain(snapshot);
         const revision = snapshot.provenance.sourceRevision;
