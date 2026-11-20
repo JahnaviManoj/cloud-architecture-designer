@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/instance.mjs";
+import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
 import {
     MAX_VIEW_FILE_BYTES, VIEW_FILE_COMMENT, assertReplaceable, compareGenerator, parseViewFile, serializeViewFile, viewFilePath,
 } from "../.github/extensions/helm-architecture/lib/view-file.mjs";

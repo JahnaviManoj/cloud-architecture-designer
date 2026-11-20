@@ -17,7 +17,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { PANEL_ACTIONS, refreshPrompt } from "../.github/extensions/helm-architecture/lib/instance.mjs";
+import { PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
+import { refreshPrompt } from "../.github/extensions/helm-architecture/lib/instance.mjs";
 import { MAX_SUBMIT_RESPONSE_BYTES, ParseJobs } from "../.github/extensions/helm-architecture/lib/ingest.mjs";
 import { WorkerJobs } from "../.github/extensions/helm-architecture/lib/worker-jobs.mjs";
 import { MAX_DETAIL_RESPONSE_BYTES, PAGE_SIZE } from "../.github/extensions/helm-architecture/lib/inspect.mjs";

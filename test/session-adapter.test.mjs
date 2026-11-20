@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/instance.mjs";
+import { PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
 import { chatText } from "../.github/extensions/helm-architecture/lib/requests.mjs";
 import { createSessionAdapter } from "../.github/extensions/helm-architecture/lib/session-adapter.mjs";
 import { FakeSession } from "./fake-session.mjs";

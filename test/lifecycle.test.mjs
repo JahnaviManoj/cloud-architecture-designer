@@ -16,7 +16,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { AGENT_ACTIONS, MAX_SNAPSHOTS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/instance.mjs";
+import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
+import { MAX_SNAPSHOTS } from "../.github/extensions/helm-architecture/lib/instance.mjs";
 import { edgeId } from "../.github/extensions/helm-architecture/lib/graph.mjs";
 import { COVERAGE_TEXT } from "../.github/extensions/helm-architecture/lib/lifecycle.mjs";
 

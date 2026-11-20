@@ -14,7 +14,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/instance.mjs";
+import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
 import { MAX_DETAIL_RESPONSE_BYTES } from "../.github/extensions/helm-architecture/lib/inspect.mjs";
 import { edgeId } from "../.github/extensions/helm-architecture/lib/graph.mjs";
 import { MAX_REQUEST_TEXT_BYTES, chatText } from "../.github/extensions/helm-architecture/lib/requests.mjs";
@@ -170,6 +170,106 @@ test("the panel cannot call the agent actions, and the agent cannot call the pan
     }
     assert.throws(() => h.agent("create_request", {}), /not registered/);
     assert.throws(() => h.agent("dismiss_request", {}), /not registered/);
+});
+
+// Written out by hand, not read from the code: a wrong row in the action table cannot also be wrong here.
+const EXPECTED_ACTIONS = [
+    // [name, method, agent may call, panel may call]
+    ["submit_manifests", "ingest", true, false],
+    ["inspect_graph", "inspectGraph", true, true],
+    ["set_view", "setView", true, true],
+    ["compare_snapshots", "compareSnapshots", true, true],
+    ["publish_diagram", "publishDiagram", true, true],
+    ["save_view", "saveView", true, true],
+    ["get_change_request", "getChangeRequest", true, false],
+    ["report_interaction", "reportInteraction", true, false],
+    ["clear_selection", "clearSelection", false, true],
+    ["create_request", "createRequest", false, true],
+    ["dismiss_request", "dismissRequest", false, true],
+    ["request_agent", "requestAgent", false, true],
+    ["show_render", "showRender", false, true],
+    ["use_new_baseline", "useNewBaseline", false, true],
+];
+
+/** Replaces every action method on this instance with one that records its call and returns a marker. */
+function spyOnActions(instance) {
+    const calls = [];
+    for (const [, method] of EXPECTED_ACTIONS) {
+        instance[method] = (input) => {
+            calls.push(method);
+            return { ok: true, marker: method, input };
+        };
+    }
+    return calls;
+}
+
+test("every action name runs its own method", async () => {
+    const h = await open();
+    const calls = spyOnActions(h.instance);
+    for (const [name, method] of EXPECTED_ACTIONS) {
+        const res = await h.instance.handleAction(name, { from: name });
+        assert.equal(res.marker, method, `${name} runs ${method}`);
+        assert.deepEqual(res.input, { from: name }, `${name} passes its input on`);
+    }
+    assert.deepEqual(calls, EXPECTED_ACTIONS.map(([, method]) => method));
+});
+
+test("each client reaches only its own actions", async () => {
+    const h = await open();
+    const calls = spyOnActions(h.instance);
+    for (const [name, method, agent, panel] of EXPECTED_ACTIONS) {
+        calls.length = 0;
+        const res = await panelPost(h.url, name, {});
+        if (panel) {
+            assert.equal(res.status, 200, `the panel may call ${name}`);
+            assert.equal(res.json.marker, method);
+        } else {
+            assert.equal(res.status, 404, `the panel may not call ${name}`);
+            assert.deepEqual(calls, [], `${name} did not run for the panel`);
+        }
+        if (agent) {
+            assert.equal((await h.agent(name, {})).marker, method, `the agent may call ${name}`);
+        } else {
+            assert.throws(() => h.agent(name, {}), /not registered/, `the agent may not call ${name}`);
+        }
+    }
+
+    // Three real calls end to end, with no method replaced.
+    const real = await open();
+    const sub = await real.submit("prod");
+    assert.equal(sub.ok, true, JSON.stringify(sub));
+    const byAgent = await real.agent("set_view", { expectedRevision: 1, changes: { direction: "LR" } });
+    assert.equal(byAgent.ok, true, JSON.stringify(byAgent));
+    assert.equal(byAgent.changed, true);
+    const byPanel = await real.panel("set_view", { expectedRevision: 2, changes: { direction: "TB" } });
+    assert.equal(byPanel.ok, true, JSON.stringify(byPanel));
+    assert.equal(byPanel.changed, true);
+    assert.equal((await state(real.url)).revision, 3);
+    const cleared = await real.panel("clear_selection", {});
+    assert.equal(cleared.ok, true, JSON.stringify(cleared));
+});
+
+test("names that are not actions are refused", async () => {
+    const h = await open();
+    const calls = spyOnActions(h.instance);
+    // Own properties that record a call, for the names an object has built in (except __proto__, which cannot be set this way).
+    const realHandleAction = h.instance.handleAction.bind(h.instance);
+    for (const name of ["constructor", "toString", "hasOwnProperty", "handleAction"]) {
+        const original = h.instance[name];
+        h.instance[name] = function (...args) {
+            calls.push(name);
+            return original.apply(this, args);
+        };
+    }
+    for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty", "handleAction", "ingest"]) {
+        calls.length = 0;
+        const res = await realHandleAction(name, {});
+        assert.equal(res.ok, false, `${name} is not an action`);
+        assert.equal(res.code, "INVALID_INPUT", `${name}: ${JSON.stringify(res)}`);
+        assert.equal((await panelPost(h.url, name, {})).status, 404, `the panel cannot call ${name}`);
+        assert.throws(() => h.agent(name, {}), /not registered/, `the agent cannot call ${name}`);
+        assert.deepEqual(calls, [], `no instance method ran for ${name}`);
+    }
 });
 
 // --- create_request: input --------------------------------------------------------

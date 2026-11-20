@@ -178,7 +178,6 @@ export function createCanvasOptions({
                     required: ["contractPath"],
                     additionalProperties: false,
                 },
-                handler: handler("submit_manifests"),
             },
             {
                 name: "inspect_graph",
@@ -193,7 +192,6 @@ export function createCanvasOptions({
                     required: ["renderId"],
                     additionalProperties: false,
                 },
-                handler: handler("inspect_graph"),
             },
             {
                 name: "set_view",
@@ -220,7 +218,6 @@ export function createCanvasOptions({
                     required: ["expectedRevision", "changes"],
                     additionalProperties: false,
                 },
-                handler: handler("set_view"),
             },
             {
                 name: "compare_snapshots",
@@ -234,7 +231,6 @@ export function createCanvasOptions({
                     required: ["baseRenderId", "targetRenderId"],
                     additionalProperties: false,
                 },
-                handler: handler("compare_snapshots"),
             },
             {
                 name: "publish_diagram",
@@ -253,7 +249,6 @@ export function createCanvasOptions({
                     required: ["expectedRevision"],
                     additionalProperties: false,
                 },
-                handler: handler("publish_diagram"),
             },
             {
                 name: "save_view",
@@ -266,7 +261,6 @@ export function createCanvasOptions({
                     required: ["expectedRevision"],
                     additionalProperties: false,
                 },
-                handler: handler("save_view"),
             },
             {
                 name: "get_change_request",
@@ -279,7 +273,6 @@ export function createCanvasOptions({
                     required: ["requestId"],
                     additionalProperties: false,
                 },
-                handler: handler("get_change_request"),
             },
             {
                 name: "report_interaction",
@@ -293,9 +286,9 @@ export function createCanvasOptions({
                     required: ["requestId", "status"],
                     additionalProperties: false,
                 },
-                handler: handler("report_interaction"),
             },
-        ],
+            // Every agent action runs through the instance's action table (actions.mjs).
+        ].map((action) => ({ ...action, handler: handler(action.name) })),
         open: async (ctx) => {
             let pending = getInstance(ctx);
             if (!pending) {

@@ -19,6 +19,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { ACTIONS, PANEL_ACTIONS } from "./actions.mjs";
 import { startInstanceServer } from "./server.mjs";
 import { panelAssetProvider } from "./panel-assets.mjs";
 import {
@@ -64,20 +65,6 @@ const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
 /** Successful submissions kept per instance for inspection and comparison. */
 export const MAX_SNAPSHOTS = 10;
-
-/** Actions the panel may call through the loopback server. Submissions come from the agent only. */
-export const PANEL_ACTIONS = new Set([
-    "inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view", "clear_selection",
-    // Only the panel creates and dismisses requests: an agent must never create a user-authority request.
-    "create_request", "dismiss_request", "request_agent",
-    // Going back to a request's render, and choosing a new commit as its baseline (LIFE-1, LIFE-2, D8).
-    "show_render", "use_new_baseline",
-]);
-/** Actions registered with Copilot. */
-export const AGENT_ACTIONS = new Set([
-    "submit_manifests", "inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view",
-    "get_change_request", "report_interaction",
-]);
 
 /** Hidden kinds listed inline in a submit response; unmatched ones listed inline. */
 const MAX_INLINE_HIDDEN_KINDS = 20;
@@ -227,23 +214,11 @@ export class CanvasInstance {
      */
     async handleAction(name, input) {
         try {
-            switch (name) {
-                case "submit_manifests": return await this.ingest(input);
-                case "inspect_graph": return await this.inspectGraph(input);
-                case "set_view": return await this.setView(input);
-                case "compare_snapshots": return this.compareSnapshots(input);
-                case "publish_diagram": return await this.publishDiagram(input);
-                case "save_view": return await this.saveView(input);
-                case "clear_selection": return this.clearSelection(input);
-                case "create_request": return await this.createRequest(input);
-                case "dismiss_request": return this.dismissRequest(input);
-                case "request_agent": return this.requestAgent(input);
-                case "get_change_request": return this.getChangeRequest(input);
-                case "report_interaction": return this.reportInteraction(input);
-                case "show_render": return await this.showRender(input);
-                case "use_new_baseline": return await this.useNewBaseline(input);
-                default: return this.#fail("INVALID_INPUT", `Unknown action: ${safeText(name, 60)}.`);
+            // hasOwn, so a name every object has (constructor, toString, __proto__) is still an unknown action.
+            if (typeof name !== "string" || !Object.hasOwn(ACTIONS, name)) {
+                return this.#fail("INVALID_INPUT", `Unknown action: ${safeText(name, 60)}.`);
             }
+            return await this[ACTIONS[name].method](input);
         } catch (err) {
             if (err instanceof CodedError) return this.#fail(err.code, err.message, err.hint);
             return this.#fail("INTERNAL_ERROR", "The request could not be processed.");
@@ -392,6 +367,14 @@ export class CanvasInstance {
         };
     }
 
+    /** Shows a finished layout: the next revision, its image, and the last good image. */
+    #installDiagram({ svg, ...diagram }) {
+        this.revision++;
+        this.svg = svg;
+        this.diagram = { ...diagram, revision: this.revision };
+        this.lastGood = { revision: this.revision, renderId: diagram.renderId, kind: "diagram" };
+    }
+
     /** Keeps at most MAX_SNAPSHOTS, evicting the oldest one that is not active. */
     #retain(snapshot) {
         this.snapshots.set(snapshot.renderId, snapshot);
@@ -485,7 +468,7 @@ export class CanvasInstance {
             const viewSource = loaded ? "file" : this.activeRenderId ? "session" : "default";
 
             // A snapshot is installed only together with its diagram.
-            const { svg, ...diagram } = await this.renderDiagram(snapshot, view);
+            const layout = await this.renderDiagram(snapshot, view);
             if (seq !== this.#requestSeq) return this.#fail("SUPERSEDED", "A newer submission replaced this one; it changed nothing.");
             if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
 
@@ -499,11 +482,8 @@ export class CanvasInstance {
             }
             this.activeRenderId = snapshot.renderId;
             this.#retain(snapshot);
-            this.revision++;
+            this.#installDiagram(layout);
             this.#activatedAt.set(snapshot.renderId, this.revision);
-            this.svg = svg;
-            this.diagram = { ...diagram, revision: this.revision };
-            this.lastGood = { revision: this.revision, renderId: snapshot.renderId, kind: "diagram" };
             this.status = "ready";
             this.error = null;
             this.errorDiagnostics = [];
@@ -534,8 +514,8 @@ export class CanvasInstance {
             const response = this.#envelope({
                 ok: true,
                 ...submissionResponseFields(snapshot),
-                hidden: diagram.hidden,
-                svgSha256: diagram.svgSha256,
+                hidden: layout.hidden,
+                svgSha256: layout.svgSha256,
                 view: { ...view, hiddenKinds: hiddenKinds.slice(0, MAX_INLINE_HIDDEN_KINDS) },
                 hiddenKindCount: hiddenKinds.length,
                 ...(hiddenKinds.length > MAX_INLINE_HIDDEN_KINDS ? { hiddenKindsTruncated: true } : {}),
@@ -796,7 +776,7 @@ export class CanvasInstance {
             return this.#envelope({ ok: true, changed: false, selected: this.selection?.id ?? null });
         }
         const generation = this.#requestSeq;
-        const { svg, ...diagram } = await this.renderDiagram(snapshot, this.view);
+        const layout = await this.renderDiagram(snapshot, this.view);
         if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed.");
         if (generation !== this.#requestSeq) {
             throw new CodedError("NOT_READY", "A new submission arrived while the render was being laid out; nothing changed.");
@@ -806,11 +786,8 @@ export class CanvasInstance {
         const shown = this.activeSnapshot?.provenance;
         const samePair = Boolean(shown && shown.release === p.release && shown.profile === p.profile);
         this.activeRenderId = renderId;
-        this.revision++;
+        this.#installDiagram(layout);
         this.#activatedAt.set(renderId, this.revision);
-        this.svg = svg;
-        this.diagram = { ...diagram, revision: this.revision };
-        this.lastGood = { revision: this.revision, renderId, kind: "diagram" };
         this.status = "ready";
         this.error = null;
         this.errorDiagnostics = [];
@@ -1163,21 +1140,18 @@ export class CanvasInstance {
         if (JSON.stringify(view) === JSON.stringify(this.view) && this.diagram.renderId === snapshot.renderId) {
             return this.#envelope({ ok: true, changed: false, view: this.view, ...this.#totals() });
         }
-        const { svg, ...diagram } = await this.renderDiagram(snapshot, view);
+        const layout = await this.renderDiagram(snapshot, view);
         // Commit only if nothing moved on while the layout ran.
         this.#requireCurrent(expectedRevision);
         if (this.activeRenderId !== snapshot.renderId) {
             throw new CodedError("STALE_REVISION", "A new submission arrived while the view was being laid out.");
         }
         this.view = view;
-        this.revision++;
-        this.svg = svg;
-        this.diagram = { ...diagram, revision: this.revision };
-        this.lastGood = { revision: this.revision, renderId: snapshot.renderId, kind: "diagram" };
+        this.#installDiagram(layout);
         // A filter change that hides the selected element clears the selection.
         if (this.selection && !elementDetail(snapshot, this.selection.id, new Set(view.hiddenKinds))?.visible) this.selection = null;
         this.#changed();
-        return this.#envelope({ ok: true, changed: true, view, svgSha256: diagram.svgSha256, ...this.#totals() });
+        return this.#envelope({ ok: true, changed: true, view, svgSha256: layout.svgSha256, ...this.#totals() });
     }
 
     // --- compare_snapshots ---------------------------------------------------------
