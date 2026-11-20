@@ -23,6 +23,7 @@ import { MAX_SUBMIT_RESPONSE_BYTES, ParseJobs } from "../.github/extensions/helm
 import { WorkerJobs } from "../.github/extensions/helm-architecture/lib/worker-jobs.mjs";
 import { MAX_DETAIL_RESPONSE_BYTES, PAGE_SIZE } from "../.github/extensions/helm-architecture/lib/inspect.mjs";
 import { edgeId } from "../.github/extensions/helm-architecture/lib/graph.mjs";
+import { compareGraphs } from "../.github/extensions/helm-architecture/lib/compare.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = "test/fixtures";
@@ -610,6 +611,75 @@ test("panel POSTs reach the same handlers; other origins, types and actions are 
     const wrongToken = await panelPost(h.url.replace(/\/s\/[^/]+\//, "/s/AAAAAAAA/"), "inspect_graph", { renderId: r.renderId });
     assert.equal(wrongToken.status, 404);
     assert.equal((await state(h.url)).revision, 2, "refused requests changed nothing");
+});
+
+// --- compare_snapshots ----------------------------------------------------------------------------
+
+test("compare_snapshots reports an added relationship with its type and endpoint IDs", async () => {
+    const h = await open();
+    const base = await submit(h, `${FIX}/rendered/prod-broken-selector/contract.json`);
+    const target = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const r = await h.call("compare_snapshots", { baseRenderId: base.renderId, targetRenderId: target.renderId });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.identical, false);
+    assert.deepEqual(r.totals, {
+        resources: { added: 0, removed: 0, changed: 0 },
+        relationships: { added: 1, removed: 0, changed: 0 },
+        changes: 1,
+    });
+    assert.equal(r.changeCount, 1);
+    assert.equal(r.changesTruncated, false);
+    assert.equal(r.changes.length, 1);
+    const [c] = r.changes;
+    assert.equal(c.entry, "relationship");
+    assert.equal(c.change, "added");
+    assert.equal(c.id, SELECTS);
+    assert.equal(c.type, "selects_pods");
+    assert.equal(c.from, ID.svc);
+    assert.equal(c.to, ID.deploy);
+});
+
+test("a large comparison stays under 16 KiB and names a report file", async () => {
+    const h = await open();
+    const prod = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const harbor = await submit(h, `${FIX}/harbor/prod/contract.json`);
+    assert.equal(harbor.ok, true, JSON.stringify(harbor));
+    const r = await h.call("compare_snapshots", { baseRenderId: prod.renderId, targetRenderId: harbor.renderId });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(r.changeCount > 25, `more than 25 changes (${r.changeCount})`);
+    assert.equal(r.changeCount, r.totals.changes, "changeCount is the full total");
+    assert.equal(r.changesTruncated, true);
+    assert.ok(r.changes.length < r.changeCount);
+    assert.ok(bytes(r) <= MAX_DETAIL_RESPONSE_BYTES, `${bytes(r)} bytes`);
+    assert.match(r.detailsPath, /^\.cache\/helm-architecture\/reports\/[0-9a-f]{12}\/compare-r-[0-9a-f]{16}-r-[0-9a-f]{16}\.json$/);
+    const report = JSON.parse(readFileSync(join(ROOT, r.detailsPath), "utf8"));
+    assert.equal(report.changes.length, r.changeCount, "the report file has every change");
+});
+
+test("a removed relationship names its endpoints from the base snapshot", async () => {
+    const h = await open();
+    const prod = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const missing = await submit(h, `${FIX}/rendered/prod-missing-secret/contract.json`);
+    const r = await h.call("compare_snapshots", { baseRenderId: prod.renderId, targetRenderId: missing.renderId });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const removed = r.changes.find((c) => c.entry === "relationship" && c.change === "removed");
+    assert.ok(removed, JSON.stringify(r.changes));
+    // The Secret is not in the target: its name can only come from the base snapshot.
+    assert.equal(removed.id, USES_SECRET);
+    assert.equal(removed.label, "uses Secret");
+    assert.equal(removed.fromLabel, "Deployment checkout");
+    assert.equal(removed.toLabel, "Secret checkout");
+
+    // An added relationship is named from the target snapshot.
+    const broken = await submit(h, `${FIX}/rendered/prod-broken-selector/contract.json`);
+    const again = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const added = (await h.call("compare_snapshots", { baseRenderId: broken.renderId, targetRenderId: again.renderId })).changes[0];
+    assert.deepEqual([added.fromLabel, added.label, added.toLabel], ["Service checkout", "selects Pods", "Deployment checkout"]);
+
+    // An endpoint missing from its snapshot is labeled with its ID; the comparison does not fail.
+    const edge = { id: "e1", type: "routes_to", from: ID.ing, to: ID.svc, evidence: [] };
+    const { changes } = compareGraphs({ resources: [], edges: [edge] }, { resources: [], edges: [] });
+    assert.deepEqual([changes[0].fromLabel, changes[0].label, changes[0].toLabel], [ID.ing, "routes to", ID.svc]);
 });
 
 // --- Report files ---------------------------------------------------------------------------------

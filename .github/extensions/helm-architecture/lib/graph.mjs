@@ -19,7 +19,27 @@ import { diagnostic, sortDiagnostics } from "./diagnostics.mjs";
 import { resourceId } from "./kubernetes.mjs";
 import { pointerToken } from "./strict-json.mjs";
 
-export const EDGE_TYPES = ["routes_to", "selects_pods", "uses_configmap", "uses_secret", "mounts_pvc"];
+/**
+ * Every relationship type: the short label shown on the arrow, in the outline and in comparisons,
+ * and what the relationship means. The one place this text is written; diagram.mjs adds only styling.
+ */
+export const RELATIONSHIPS = Object.freeze({
+    routes_to: { label: "routes to", meaning: "The Ingress names this Service as a backend in the same namespace." },
+    selects_pods: {
+        label: "selects Pods",
+        meaning: "Every key/value pair of the Service selector matches the pod-template labels in the same namespace. "
+            + "This predicts candidate Pods from declared configuration; it is not observed traffic.",
+    },
+    uses_configmap: {
+        label: "uses ConfigMap",
+        meaning: "The pod spec references this ConfigMap by name (volume, projected volume, envFrom or env valueFrom).",
+    },
+    uses_secret: {
+        label: "uses Secret",
+        meaning: "The pod spec references this Secret by name (volume, projected volume, envFrom or env valueFrom). Secret contents are never read.",
+    },
+    mounts_pvc: { label: "mounts PVC", meaning: "The pod spec mounts this PersistentVolumeClaim by name." },
+});
 export const DEFAULT_MAX_EDGES = 2000;
 /** Evidence items across all edges. A typical chart needs a few per edge. */
 export const DEFAULT_MAX_EVIDENCE = 50_000;

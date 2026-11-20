@@ -1004,15 +1004,6 @@ $("publish-run").addEventListener("click", async () => {
 
 // --- Compare ---------------------------------------------------------------------------
 
-const RELATION = {
-    routes_to: "routes to", selects_pods: "selects Pods", uses_configmap: "uses ConfigMap", uses_secret: "uses Secret", mounts_pvc: "mounts PVC",
-};
-/** "Kind name" from a resource ID (k8s/group/kind/scope/namespace/name, percent-encoded segments). */
-function idName(id) {
-    const parts = String(id).split("/");
-    return parts.length === 6 ? `${decodeURIComponent(parts[2])} ${decodeURIComponent(parts[5])}` : id;
-}
-
 function formatValue(field, value) {
     if (value === null || value === undefined) return "none";
     if (field === "ports") {
@@ -1028,7 +1019,8 @@ function changeItem(c) {
         if (c.change === "removed") return listItem(`Removed ${who}`, "change-removed");
         return listItem(`${who}: ${c.field} ${formatValue(c.field, c.before)} → ${formatValue(c.field, c.after)}`, "change-changed");
     }
-    const what = `${idName(c.from)} ${RELATION[c.type] ?? c.type} ${idName(c.to)}`;
+    // The server sends the display text with each relationship change (compare.mjs).
+    const what = `${c.fromLabel} ${c.label} ${c.toLabel}`;
     if (c.change === "added") return listItem(`Added relationship: ${what}`, "change-added");
     if (c.change === "removed") return listItem(`Removed relationship: ${what}`, "change-removed");
     const li = listItem(`Evidence changed: ${what}`, "change-changed");

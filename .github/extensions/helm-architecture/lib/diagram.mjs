@@ -10,17 +10,19 @@
 import { escapeHtmlLabel } from "./dot-label.mjs";
 import { resolveIcon } from "./icons.mjs";
 import { BUILTIN_SCOPES } from "./kubernetes.mjs";
+import { RELATIONSHIPS } from "./graph.mjs";
 
 const ICON_PT = 36; // 48 CSS px
 const MAX_LINE = 28;
 const MAX_LINES = 3;
 
-export const EDGE_STYLES = {
-    routes_to: { label: "routes to", style: "solid", penwidth: 2, color: "#1f2328", arrowhead: "normal", line: "solid" },
-    selects_pods: { label: "selects Pods", style: "solid", penwidth: 2, color: "#1f2328", arrowhead: "normal", line: "solid" },
-    uses_configmap: { label: "uses ConfigMap", style: "dashed", penwidth: 1.2, color: "#6e7781", arrowhead: "onormal", line: "dashed" },
-    uses_secret: { label: "uses Secret", style: "dashed", penwidth: 1.2, color: "#6e7781", arrowhead: "onormal", line: "dashed" },
-    mounts_pvc: { label: "mounts PVC", style: "dotted", penwidth: 1.5, color: "#6e7781", arrowhead: "onormal", line: "dotted" },
+/** Graphviz styling of each relationship type. Its label comes from RELATIONSHIPS (graph.mjs). */
+const EDGE_STYLES = {
+    routes_to: { style: "solid", penwidth: 2, color: "#1f2328", arrowhead: "normal", line: "solid" },
+    selects_pods: { style: "solid", penwidth: 2, color: "#1f2328", arrowhead: "normal", line: "solid" },
+    uses_configmap: { style: "dashed", penwidth: 1.2, color: "#6e7781", arrowhead: "onormal", line: "dashed" },
+    uses_secret: { style: "dashed", penwidth: 1.2, color: "#6e7781", arrowhead: "onormal", line: "dashed" },
+    mounts_pvc: { style: "dotted", penwidth: 1.5, color: "#6e7781", arrowhead: "onormal", line: "dotted" },
 };
 const EDGE_ORDER = Object.keys(EDGE_STYLES);
 
@@ -146,13 +148,13 @@ export function buildDiagram(projection, snapshot, registry) {
 
     const edgeLines = edges.map((e) => {
         const s = EDGE_STYLES[e.type];
-        return `  ${quote(e.from)} -> ${quote(e.to)} [label=<${escapeHtmlLabel(s.label)}>, style=${s.style}, penwidth=${s.penwidth}, color="${s.color}", arrowhead=${s.arrowhead}];`;
+        return `  ${quote(e.from)} -> ${quote(e.to)} [label=<${escapeHtmlLabel(RELATIONSHIPS[e.type].label)}>, style=${s.style}, penwidth=${s.penwidth}, color="${s.color}", arrowhead=${s.arrowhead}];`;
     });
 
     const typesShown = EDGE_ORDER.filter((t) => edges.some((e) => e.type === t));
     const legend = {
         entries: ["solid", "dashed", "dotted"]
-            .map((line) => ({ line, labels: typesShown.filter((t) => EDGE_STYLES[t].line === line).map((t) => EDGE_STYLES[t].label) }))
+            .map((line) => ({ line, labels: typesShown.filter((t) => EDGE_STYLES[t].line === line).map((t) => RELATIONSHIPS[t].label) }))
             .filter((x) => x.labels.length),
         hidden: describeHidden(hidden),
     };
@@ -196,8 +198,8 @@ function buildOutline(projection, orderedGroups) {
     for (const e of projection.edges) {
         if (!out.has(e.from)) out.set(e.from, []);
         if (!into.has(e.to)) into.set(e.to, []);
-        out.get(e.from).push({ type: e.type, label: EDGE_STYLES[e.type].label, id: e.to, name: label.get(e.to), edgeId: e.id });
-        into.get(e.to).push({ type: e.type, label: EDGE_STYLES[e.type].label, id: e.from, name: label.get(e.from), edgeId: e.id });
+        out.get(e.from).push({ type: e.type, label: RELATIONSHIPS[e.type].label, id: e.to, name: label.get(e.to), edgeId: e.id });
+        into.get(e.to).push({ type: e.type, label: RELATIONSHIPS[e.type].label, id: e.from, name: label.get(e.from), edgeId: e.id });
     }
     const entry = (n) => ({
         id: n.id,

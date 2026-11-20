@@ -10,7 +10,7 @@
 // written to a report file) and a bounded one for action responses.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { EDGE_STYLES } from "./diagram.mjs";
+import { RELATIONSHIPS } from "./graph.mjs";
 import { CodedError } from "./worker-jobs.mjs";
 
 export const PAGE_SIZE = 25;
@@ -20,15 +20,6 @@ export const PAGE_SIZE = 25;
  */
 export const MAX_DETAIL_ENTRIES = 25;
 export const MAX_DETAIL_RESPONSE_BYTES = 16 * 1024;
-
-const MEANING = {
-    routes_to: "The Ingress names this Service as a backend in the same namespace.",
-    selects_pods: "Every key/value pair of the Service selector matches the pod-template labels in the same namespace. "
-        + "This predicts candidate Pods from declared configuration; it is not observed traffic.",
-    uses_configmap: "The pod spec references this ConfigMap by name (volume, projected volume, envFrom or env valueFrom).",
-    uses_secret: "The pod spec references this Secret by name (volume, projected volume, envFrom or env valueFrom). Secret contents are never read.",
-    mounts_pvc: "The pod spec mounts this PersistentVolumeClaim by name.",
-};
 
 const LABELS_NOTE = "Only pod-template label keys used by some Service selector in this namespace are kept.";
 
@@ -107,7 +98,7 @@ export function elementDetail(snapshot, id, hiddenKinds) {
     if (resource) {
         // `resource` is the other end of the relationship.
         const rel = (e, otherId) => ({
-            id: e.id, type: e.type, label: EDGE_STYLES[e.type].label, resource: endpoint(byId, otherId),
+            id: e.id, type: e.type, label: RELATIONSHIPS[e.type].label, resource: endpoint(byId, otherId),
             visible: visible(e.from) && visible(e.to),
         });
         const attributes = structuredClone(resource.attributes);
@@ -139,8 +130,8 @@ export function elementDetail(snapshot, id, hiddenKinds) {
             entry: "relationship",
             id: edge.id,
             type: edge.type,
-            label: EDGE_STYLES[edge.type].label,
-            meaning: MEANING[edge.type],
+            label: RELATIONSHIPS[edge.type].label,
+            meaning: RELATIONSHIPS[edge.type].meaning,
             from: endpoint(byId, edge.from),
             to: endpoint(byId, edge.to),
             visible: visible(edge.from) && visible(edge.to),

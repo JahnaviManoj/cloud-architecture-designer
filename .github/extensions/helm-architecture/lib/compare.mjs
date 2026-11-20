@@ -8,6 +8,12 @@
 // Not compared: render IDs, receipt and generation times, provenance (shown
 // separately), the view, and any manifest field outside the sanitized
 // projection. Identical manifests therefore give an empty diff.
+//
+// Each relationship change also carries its display text: label ("selects Pods"),
+// fromLabel and toLabel ("Service checkout"), named from the snapshot the
+// relationship is in (the target, or the base for a removed one).
+
+import { RELATIONSHIPS } from "./graph.mjs";
 
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -53,9 +59,13 @@ export function compareGraphs(base, target) {
 
     const baseEdges = new Map(base.edges.map((e) => [e.id, e]));
     const targetEdges = new Map(target.edges.map((e) => [e.id, e]));
-    const ends = (e) => ({ type: e.type, from: e.from, to: e.to });
-    for (const [id, e] of targetEdges) if (!baseEdges.has(id)) changes.push({ entry: "relationship", change: "added", id, ...ends(e) });
-    for (const [id, e] of baseEdges) if (!targetEdges.has(id)) changes.push({ entry: "relationship", change: "removed", id, ...ends(e) });
+    // `resources` is the snapshot the relationship is in. An endpoint missing from it is named by its ID.
+    const ends = (e, resources) => {
+        const named = (id) => (resources.has(id) ? `${resources.get(id).kind} ${resources.get(id).name}` : id);
+        return { type: e.type, from: e.from, to: e.to, label: RELATIONSHIPS[e.type].label, fromLabel: named(e.from), toLabel: named(e.to) };
+    };
+    for (const [id, e] of targetEdges) if (!baseEdges.has(id)) changes.push({ entry: "relationship", change: "added", id, ...ends(e, targetRes) });
+    for (const [id, e] of baseEdges) if (!targetEdges.has(id)) changes.push({ entry: "relationship", change: "removed", id, ...ends(e, baseRes) });
     for (const [id, after] of targetEdges) {
         const before = baseEdges.get(id);
         if (!before) continue;
@@ -64,7 +74,7 @@ export function compareGraphs(base, target) {
         const added = [...now].filter(([k]) => !was.has(k)).map(([, e]) => evidenceItem(e));
         const removed = [...was].filter(([k]) => !now.has(k)).map(([, e]) => evidenceItem(e));
         if (added.length || removed.length) {
-            changes.push({ entry: "relationship", change: "changed", id, ...ends(after), field: "evidence", added, removed });
+            changes.push({ entry: "relationship", change: "changed", id, ...ends(after, targetRes), field: "evidence", added, removed });
         }
     }
 
