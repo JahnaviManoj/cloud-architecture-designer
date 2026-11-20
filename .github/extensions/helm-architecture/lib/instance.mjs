@@ -17,7 +17,6 @@
 //   - written only by publish_diagram (after the image, under one pair lock) and save_view
 
 import { createHash, randomBytes } from "node:crypto";
-import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { ACTIONS, PANEL_ACTIONS } from "./actions.mjs";
 import { startInstanceServer } from "./server.mjs";
@@ -47,13 +46,10 @@ import {
 } from "./inspect.mjs";
 import { COMPARED_FIELDS_NOTE, compareGraphs } from "./compare.mjs";
 import {
-    DIAGRAMS_DIR, defaultTarget, markdownEmbed, parseTarget, prepareDiagramDir, updateDocsSection, withPathLock, writeAtomic,
+    defaultTarget, markdownEmbed, parseTarget, prepareDiagramDir, updateDocsSection, withPathLock, writeAtomic,
 } from "./publish.mjs";
-import { isInside, readWorkspaceFile, realWorkspaceRoot } from "./paths.mjs";
-import {
-    MAX_VIEW_FILE_BYTES, assertReplaceable, compareGenerator, generatorDiffersDiagnostic, parseViewFile, serializeViewFile,
-    viewFileConflict, viewFilePath, viewFileSegments,
-} from "./view-file.mjs";
+import { compareGenerator, generatorDiffersDiagnostic, viewFilePath } from "./view-file.mjs";
+import { guardViewFile, readViewFile, viewFileExists, viewFileTarget, writeViewFile } from "./view-store.mjs";
 
 /** Panel files, read once per process when the first instance starts. */
 const defaultPanelAssets = panelAssetProvider();
@@ -463,7 +459,7 @@ export class CanvasInstance {
             const p = snapshot.provenance;
             const shown = this.activeSnapshot?.provenance;
             const samePair = Boolean(shown && shown.release === p.release && shown.profile === p.profile);
-            const loaded = samePair ? null : this.#readViewFile(p);
+            const loaded = samePair ? null : readViewFile(this.workspaceRoot, p, this.version);
             const view = loaded ? loaded.view : this.view;
             const viewSource = loaded ? "file" : this.activeRenderId ? "session" : "default";
 
@@ -794,22 +790,12 @@ export class CanvasInstance {
         this.errorDiagnosticTotal = 0;
         this.errorDetailsPath = null;
         // D9: the session's view stays. The saved file of another release and profile is reported, not applied.
-        if (!samePair) this.#viewFile = { ...noViewFile(viewFilePath(p), "session"), exists: this.#viewFileExists(p) };
+        if (!samePair) this.#viewFile = { ...noViewFile(viewFilePath(p), "session"), exists: viewFileExists(this.workspaceRoot, p) };
         else this.#viewFile.source = "session";
         if (elementId !== undefined) this.selection = { id: elementId };
         else if (this.selection && !elementDetail(snapshot, this.selection.id, this.#hiddenKinds())) this.selection = null;
         this.#changed();
         return this.#envelope({ ok: true, changed: true, selected: this.selection?.id ?? null, view: this.view });
-    }
-
-    /** Whether a saved view file exists for a release and profile. Never reads or creates anything. */
-    #viewFileExists(p) {
-        try {
-            const root = realWorkspaceRoot(this.workspaceRoot);
-            return Boolean(lstatSync(join(root, ...DIAGRAMS_DIR, viewFileSegments(p).at(-1)), { throwIfNoEntry: false })?.isFile());
-        } catch {
-            return false;
-        }
     }
 
     // --- inspect_graph -------------------------------------------------------------
@@ -1237,7 +1223,7 @@ export class CanvasInstance {
 
         const { realDir } = prepareDiagramDir(this.workspaceRoot, segments);
         const name = segments.at(-1);
-        const viewTarget = this.#viewFileTarget(p);
+        const viewTarget = viewFileTarget(this.workspaceRoot, p);
         const stillCurrent = (what) => {
             if (this.revision !== revision || this.svg !== svg) {
                 throw new CodedError("STALE_REVISION", `The canvas moved past revision ${revision} while publishing; ${what}`);
@@ -1257,7 +1243,7 @@ export class CanvasInstance {
             // format version, or one that cannot be read refuses the whole publish, before the
             // image (which may be that other diagram's image) is touched.
             try {
-                this.#guardViewFile(viewTarget, p);
+                guardViewFile(this.workspaceRoot, viewTarget, p, this.version);
             } catch (err) {
                 const refused = err instanceof CodedError
                     ? new CodedError(err.code, `${err.message} Nothing was published.`, { hint: err.hint })
@@ -1325,7 +1311,7 @@ export class CanvasInstance {
         const p = this.activeSnapshot.provenance;
         const { view, revision } = this;
         const generation = this.#requestSeq;
-        const target = this.#viewFileTarget(p);
+        const target = viewFileTarget(this.workspaceRoot, p);
         try {
             const status = await withPathLock(target.key, () => this.#writeViewFile(target, p, view, () => {
                 if (this.revision !== revision || this.#requestSeq !== generation || this.status !== "ready") {
@@ -1348,114 +1334,31 @@ export class CanvasInstance {
     }
 
     /**
-     * Reads the saved view of a release and profile, or returns null when there is none.
-     * Only reads: the file is never created, changed or removed here.
-     * @throws {CodedError} PATH_OUTSIDE_WORKSPACE, FILE_READ_FAILED, LIMIT_EXCEEDED or a VIEW_FILE_ code
-     */
-    #readViewFile(p) {
-        const root = realWorkspaceRoot(this.workspaceRoot);
-        const segments = viewFileSegments(p);
-        const shown = segments.join("/");
-        let realDir;
-        try {
-            realDir = realpathSync.native(join(root, ...DIAGRAMS_DIR));
-        } catch (err) {
-            if (err?.code === "ENOENT" || err?.code === "ENOTDIR") return null; // no docs/diagrams: nothing saved yet
-            throw new CodedError("FILE_READ_FAILED", `The folder ${DIAGRAMS_DIR.join("/")} could not be read, so ${shown} was not loaded.`);
-        }
-        if (!isInside(root, realDir)) {
-            throw new CodedError("PATH_OUTSIDE_WORKSPACE", `${DIAGRAMS_DIR.join("/")} resolves outside the workspace, so ${shown} was not read.`);
-        }
-        const file = join(realDir, segments.at(-1));
-        if (!lstatSync(file, { throwIfNoEntry: false })) return null;
-        let buffer;
-        try {
-            ({ buffer } = readWorkspaceFile(root, file, { maxBytes: MAX_VIEW_FILE_BYTES, field: "The view file" }));
-        } catch (err) {
-            if (err?.code === "LIMIT_EXCEEDED") {
-                throw new CodedError("LIMIT_EXCEEDED", `${shown} is larger than the ${MAX_VIEW_FILE_BYTES}-byte limit for a view file.`);
-            }
-            throw err;
-        }
-        return parseViewFile(buffer, { path: shown, extensionVersion: this.version, owner: { release: p.release, profile: p.profile } });
-    }
-
-    /** Where the view file of a release and profile goes; creates docs/diagrams/ if needed. */
-    #viewFileTarget(p) {
-        const segments = viewFileSegments(p);
-        const { realDir } = prepareDiagramDir(this.workspaceRoot, segments);
-        const name = segments.at(-1);
-        return { path: segments.join("/"), realDir, name, key: join(realDir, name) };
-    }
-
-    /**
-     * What is at the view path now, for the overwrite guard. Folders and other
-     * entries that are not regular files are never opened; they are handled by
-     * the write as before (a folder fails it, anything else is replaced by the rename).
-     * @returns {{ kind: "none" } | { kind: "other" } | { kind: "file", bytes: Buffer }}
-     * @throws {CodedError} FILE_READ_FAILED or LIMIT_EXCEEDED for a regular file that cannot be read whole
-     */
-    #existingViewFile(target) {
-        const final = join(target.realDir, target.name);
-        const stat = lstatSync(final, { throwIfNoEntry: false });
-        if (!stat) return { kind: "none" };
-        if (!stat.isFile()) return { kind: "other" };
-        try {
-            const { buffer } = readWorkspaceFile(realWorkspaceRoot(this.workspaceRoot), final, { maxBytes: MAX_VIEW_FILE_BYTES, field: "The view file" });
-            return { kind: "file", bytes: buffer };
-        } catch (err) {
-            if (err?.code === "LIMIT_EXCEEDED") {
-                throw new CodedError("LIMIT_EXCEEDED", `${target.path} is larger than the ${MAX_VIEW_FILE_BYTES}-byte limit for a view file. It was left as it is.`, {
-                    hint: "Move or shorten the file yourself, then save again.",
-                });
-            }
-            throw new CodedError("FILE_READ_FAILED", `${target.path} could not be read. It was left as it is.`, {
-                hint: "Fix the file's permissions, or move it yourself, then save again.",
-            });
-        }
-    }
-
-    /**
-     * The overwrite guard: refuses when the existing view file cannot be read, is
-     * too large, declares another format version or belongs to another release and
-     * profile. Returns what it found, for the recheck before the rename.
-     */
-    #guardViewFile(target, p) {
-        const existing = this.#existingViewFile(target);
-        if (existing.kind === "file") {
-            assertReplaceable(existing.bytes, { path: target.path, owner: { release: p.release, profile: p.profile }, extensionVersion: this.version });
-        }
-        return existing;
-    }
-
-    /**
-     * Writes the view file for `view`, for publish_diagram and save_view. The
-     * caller holds the pair lock. The overwrite guard runs first; right before the
-     * rename the file is read again, and if it changed in between nothing is written.
+     * Writes the view file for `view` (view-store.mjs), for publish_diagram and save_view.
+     * The caller holds the pair lock. The callbacks read this.hooks when they run, so a
+     * hook a test sets later is still used; `recheck` throws when the write is no longer wanted.
      * @returns {Promise<"written"|"unchanged">}
      */
-    async #writeViewFile(target, p, view, recheck) {
-        await this.hooks.beforeViewWrite?.();
-        if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed; the view file was not written.");
-        const bytes = serializeViewFile({ release: p.release, profile: p.profile, view, generator: this.#runningVersions() });
-        const existing = this.#guardViewFile(target, p);
-        if (existing.kind === "file" && existing.bytes.equals(bytes)) return "unchanged";
-        await writeAtomic(target.realDir, target.name, bytes, {
+    #writeViewFile(target, p, view, recheck) {
+        const closed = () => {
+            if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed; the view file was not written.");
+        };
+        return writeViewFile(target, {
+            workspaceRoot: this.workspaceRoot,
+            provenance: p,
+            view,
+            generator: () => this.#runningVersions(),
+            extensionVersion: this.version,
+            beforeWrite: async () => {
+                await this.hooks.beforeViewWrite?.();
+                closed();
+            },
             beforeCommit: () => {
-                if (this.#disposed) throw new CodedError("CANCELLED", "The canvas instance was closed; the view file was not written.");
+                closed();
                 recheck();
                 this.hooks.beforeViewCommit?.();
-                let now;
-                try {
-                    now = this.#existingViewFile(target);
-                } catch {
-                    throw viewFileConflict(target.path); // it became unreadable since the guard read it
-                }
-                const same = now.kind === existing.kind && (now.kind !== "file" || now.bytes.equals(existing.bytes));
-                if (!same) throw viewFileConflict(target.path);
             },
         });
-        return "written";
     }
 
     /** Records a successful save or publish of the view file, if it still belongs to the active diagram. */
