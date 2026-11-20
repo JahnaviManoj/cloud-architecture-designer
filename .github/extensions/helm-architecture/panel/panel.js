@@ -11,6 +11,8 @@ const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
 const REQUEST_TIMEOUT_MS = 5000;
 const $ = (id) => document.getElementById(id);
 let lastEvents = -1;
+/** True after a failed request: the next answer is drawn even if its events number is the one already shown. */
+let redrawNeeded = false;
 let current = null;
 /** Consecutive failed refreshes. */
 let failures = 0;
@@ -1169,8 +1171,10 @@ async function refresh(loop) {
         // A poll from a loop that a Reconnect replaced is stale: the new loop's request is newer.
         // A refresh after the panel's own action (no loop) is drawn at once, not on the next poll.
         if (loop !== undefined && loop !== pollLoop) return;
-        if (state.events !== lastEvents) {
+        // events only goes up, so a smaller number is an older answer that arrived late: never drawn.
+        if (state.events > lastEvents || (redrawNeeded && state.events === lastEvents)) {
             lastEvents = state.events;
+            redrawNeeded = false;
             render(state);
         }
         failures = 0;
@@ -1178,7 +1182,7 @@ async function refresh(loop) {
         if (loop !== pollLoop) return; // aborted by a Reconnect, not a failure of the new loop
         // One failed or stalled request is not proof that the server stopped: retry, waiting longer each time.
         failures++;
-        lastEvents = -1; // redraw everything once the server answers again
+        redrawNeeded = true; // redraw everything once the server answers again, without letting an older answer in
         $("view-controls").disabled = true;
         if (failures > RETRY_DELAYS_MS.length) {
             stopped = true;
