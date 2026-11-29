@@ -3,17 +3,12 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { resolveIcon, resolveIconRef } from "./icons.mjs";
+import { resolveIconRef } from "./icons.mjs";
 import { findSvgProblems } from "./svg-safety.mjs";
 import { WorkerJobs, CodedError, ASSETS_HINT } from "./worker-jobs.mjs";
-import { escapeHtmlLabel } from "./dot-label.mjs";
 
 export const DEFAULT_RENDER_TIMEOUT_MS = 15_000;
-const ICON_SIZE_PT = 36; // 48 CSS px
 const WORKER_URL = new URL("./render-worker.mjs", import.meta.url);
-
-/** Errors from layout and SVG assembly carry a stable code. */
-export { CodedError as RenderError };
 
 /** Bundled runtime packages the extension needs next to it (installed by `npm ci`). */
 const BUNDLED_PACKAGES = [
@@ -72,21 +67,6 @@ export class RenderJobs extends WorkerJobs {
         this.graphvizVersion = graphvizVersion;
         return output;
     }
-}
-
-/** Stage 0 proof graph: one resource drawn as icon, kind and name. */
-export function buildProofGraph(registry, { kind, name }) {
-    const icon = resolveIcon(registry, kind);
-    const dot = `digraph proof {
-  graph [pad="0.25", bgcolor="white"];
-  node [shape=none, margin=0, fontname="Arial", fontsize=12, fontcolor="#1f2328"];
-  n0 [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="2" CELLPADDING="0">
-<TR><TD FIXEDSIZE="TRUE" WIDTH="${ICON_SIZE_PT}" HEIGHT="${ICON_SIZE_PT}"><IMG SRC="${icon.ref}"/></TD></TR>
-<TR><TD><FONT POINT-SIZE="10" COLOR="#57606a">${escapeHtmlLabel(kind)}</FONT></TD></TR>
-<TR><TD><B>${escapeHtmlLabel(name)}</B></TD></TR>
-</TABLE>>];
-}`;
-    return { dot, images: [{ name: icon.ref, width: "48px", height: "48px" }] };
 }
 
 /**

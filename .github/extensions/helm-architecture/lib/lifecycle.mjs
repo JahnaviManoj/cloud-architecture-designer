@@ -12,7 +12,6 @@ import { execFile } from "node:child_process";
 import { CodedError } from "./worker-jobs.mjs";
 import { safeText } from "./diagnostics.mjs";
 
-export const ROLES = Object.freeze(["baseline", "working_tree"]);
 export const GIT_TIMEOUT_MS = 5000;
 /** HEAD is read again on a submission at most this often (LIFE-1). */
 export const HEAD_CHECK_INTERVAL_MS = 5000;

@@ -52,6 +52,8 @@ export const BUILTIN_SCOPES = new Map([
 /** Where each supported workload keeps its pod template. Paths are from the object root. */
 const POD_TEMPLATES = {
     "core/Pod": { spec: ["spec"], labels: ["metadata", "labels"], template: [] },
+    "core/ReplicationController": { spec: ["spec", "template", "spec"], labels: ["spec", "template", "metadata", "labels"], template: ["spec", "template"] },
+    "apps/ReplicaSet": { spec: ["spec", "template", "spec"], labels: ["spec", "template", "metadata", "labels"], template: ["spec", "template"] },
     "apps/Deployment": { spec: ["spec", "template", "spec"], labels: ["spec", "template", "metadata", "labels"], template: ["spec", "template"] },
     "apps/StatefulSet": { spec: ["spec", "template", "spec"], labels: ["spec", "template", "metadata", "labels"], template: ["spec", "template"] },
     "apps/DaemonSet": { spec: ["spec", "template", "spec"], labels: ["spec", "template", "metadata", "labels"], template: ["spec", "template"] },

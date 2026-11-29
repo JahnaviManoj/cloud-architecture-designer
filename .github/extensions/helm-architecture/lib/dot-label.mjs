@@ -1,5 +1,4 @@
-// Graphviz label text: a pure helper shared by DOT generation (diagram.mjs)
-// and the renderer's proof graph (renderer.mjs). No I/O, no other imports.
+// Graphviz label text: a pure helper for DOT generation (diagram.mjs). No I/O, no other imports.
 
 /**
  * Text placed inside a Graphviz HTML-like label. Backslashes are doubled

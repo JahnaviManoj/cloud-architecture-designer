@@ -11,7 +11,7 @@ import { CodedError } from "./worker-jobs.mjs";
 import { DIAGRAMS_DIR, prepareDiagramDir, writeAtomic } from "./publish.mjs";
 import { isInside, readWorkspaceFile, realWorkspaceRoot } from "./paths.mjs";
 import {
-    MAX_VIEW_FILE_BYTES, assertReplaceable, parseViewFile, serializeViewFile, viewFileConflict, viewFileSegments,
+    MAX_VIEW_FILE_BYTES, assertReplaceable, parseViewFile, serializeViewFile, viewFileConflict, viewFileEvidence, viewFileSegments,
 } from "./view-file.mjs";
 
 /**
@@ -103,6 +103,22 @@ export function guardViewFile(workspaceRoot, target, p, extensionVersion) {
         assertReplaceable(existing.bytes, { path: target.path, owner: { release: p.release, profile: p.profile }, extensionVersion });
     }
     return existing;
+}
+
+/**
+ * Refuses when a file exists at `imageFile` but the view file (what guardViewFile
+ * returned) does not name a release and profile, so the image may belong to another
+ * pair with the same file name. guardViewFile already refused a view file naming another pair.
+ * @throws {CodedError} VIEW_FILE_OWNER_MISMATCH
+ */
+export function assertImageOwned(existing, imageFile, imagePath) {
+    const stat = lstatSync(imageFile, { throwIfNoEntry: false });
+    if (!stat || stat.isDirectory()) return; // nothing to replace; a folder still fails the write as before
+    if (existing.kind === "file" && viewFileEvidence(existing.bytes).diagram) return;
+    throw new CodedError("VIEW_FILE_OWNER_MISMATCH",
+        `${imagePath} already exists and no view file names its release and profile, so it may belong to another diagram. It was left as it is.`, {
+            hint: "If the image belongs to this diagram, delete or rename it yourself, then try again.",
+        });
 }
 
 /**

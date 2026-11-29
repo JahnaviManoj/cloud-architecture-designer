@@ -183,6 +183,23 @@ test("relationship cases: multiple matches, partial match, wrong namespace, merg
     assert.match(snap.diagnostics[0].message, /in namespace other/);
 });
 
+test("ReplicaSet and ReplicationController: selected by a Service, with their Secret, ConfigMap and PVC references", async () => {
+    const { res, snap } = await ingest("variants/replicasets");
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const S = "k8s/core/Service/namespaced/shop/web";
+    const RS = "k8s/apps/ReplicaSet/namespaced/shop/web-rs";
+    const RC = "k8s/core/ReplicationController/namespaced/shop/web-rc";
+    const refs = (w) => [
+        `mounts_pvc ${w} -> k8s/core/PersistentVolumeClaim/namespaced/shop/data`,
+        `uses_configmap ${w} -> k8s/core/ConfigMap/namespaced/shop/conf`,
+        `uses_secret ${w} -> k8s/core/Secret/namespaced/shop/creds`,
+    ];
+    assert.deepEqual(edgeKeys(snap), [...refs(RS), ...refs(RC), `selects_pods ${S} -> ${RS}`, `selects_pods ${S} -> ${RC}`]);
+    assert.deepEqual(snap.diagnostics, [], "no unmatched-selector diagnostic for the Service");
+    const secret = snap.edges.find((e) => e.type === "uses_secret" && e.from === RC);
+    assert.equal(secret.evidence[0].pointer, "/spec/template/spec/containers/0/envFrom/0/secretRef/name");
+});
+
 test("graph output is deterministic and every edge endpoint exists", async () => {
     const a = (await ingest("variants/graph")).snap;
     const b = (await ingest("variants/graph")).snap;

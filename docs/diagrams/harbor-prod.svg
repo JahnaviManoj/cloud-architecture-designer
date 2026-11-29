@@ -1,0 +1,531 @@
+<svg role="img" aria-label="Architecture of harbor prod: 35 resources and 30 relationships. The outline lists every resource and relationship." width="1898pt" height="702pt"
+ viewBox="0.00 0.00 1898.00 702.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<symbol id="hc-eee81267-icon-configmap" viewBox="0 0 18.035334 17.500378"><g transform="translate(-0.992,-1.174)">
+<g transform="matrix(1.014,0,0,1.014,16.902,-2.698)">
+<path d="m -6.849,4.272 a 1.119,1.109 0 0 0 -0.428,0.108 l -5.852,2.796 a 1.119,1.109 0 0 0 -0.605,0.752 l -1.443,6.281 a 1.119,1.109 0 0 0 0.151,0.851 1.119,1.109 0 0 0 0.063,0.088 l 4.050,5.036 a 1.119,1.109 0 0 0 0.874,0.417 l 6.496,-0.001 a 1.119,1.109 0 0 0 0.874,-0.416 L 1.381,15.149 A 1.119,1.109 0 0 0 1.598,14.210 L 0.152,7.928 A 1.119,1.109 0 0 0 -0.453,7.175 L -6.306,4.380 A 1.119,1.109 0 0 0 -6.849,4.272 Z" fill="#326ce5" fill-opacity="1" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+<path d="M -6.852,3.817 A 1.181,1.171 0 0 0 -7.304,3.932 l -6.178,2.951 a 1.181,1.171 0 0 0 -0.639,0.794 l -1.523,6.630 a 1.181,1.171 0 0 0 0.160,0.898 1.181,1.171 0 0 0 0.067,0.092 l 4.276,5.317 a 1.181,1.171 0 0 0 0.923,0.440 l 6.857,-0.001 a 1.181,1.171 0 0 0 0.923,-0.440 l 4.274,-5.317 a 1.181,1.171 0 0 0 0.228,-0.990 L 0.538,7.677 A 1.181,1.171 0 0 0 -0.100,6.883 L -6.279,3.932 A 1.181,1.171 0 0 0 -6.852,3.817 Z m 0.002,0.455 a 1.119,1.109 0 0 1 0.542,0.108 l 5.853,2.794 A 1.119,1.109 0 0 1 0.151,7.929 L 1.598,14.210 a 1.119,1.109 0 0 1 -0.216,0.939 l -4.049,5.037 a 1.119,1.109 0 0 1 -0.874,0.416 l -6.496,0.001 a 1.119,1.109 0 0 1 -0.874,-0.417 l -4.050,-5.036 a 1.119,1.109 0 0 1 -0.063,-0.088 1.119,1.109 0 0 1 -0.151,-0.851 l 1.443,-6.281 a 1.119,1.109 0 0 1 0.605,-0.752 l 5.852,-2.796 a 1.119,1.109 0 0 1 0.428,-0.108 z" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none"/>
+</g>
+<g transform="translate(0.117,0.457)">
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 8.236,6.291 5.825,0"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 5.723,6.291 1.458,0"/>
+<g>
+<path d="m 10.353,8.408 3.708,0" fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1"/>
+</g>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 7.839,8.408 1.458,0"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 10.353,10.524 3.708,0"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 7.839,10.524 1.458,0"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 8.236,12.641 5.825,0"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 5.723,12.641 1.458,0"/>
+</g>
+</g></symbol>
+<symbol id="hc-eee81267-icon-deployment" viewBox="0 0 18.035334 17.500378"><g transform="translate(-0.992,-1.174)">
+<g transform="matrix(1.014,0,0,1.014,16.902,-2.698)">
+<path d="m -6.849,4.272 a 1.119,1.109 0 0 0 -0.428,0.108 l -5.852,2.796 a 1.119,1.109 0 0 0 -0.605,0.752 l -1.443,6.281 a 1.119,1.109 0 0 0 0.151,0.851 1.119,1.109 0 0 0 0.063,0.088 l 4.050,5.036 a 1.119,1.109 0 0 0 0.874,0.417 l 6.496,-0.001 a 1.119,1.109 0 0 0 0.874,-0.416 L 1.381,15.149 A 1.119,1.109 0 0 0 1.598,14.210 L 0.152,7.928 A 1.119,1.109 0 0 0 -0.453,7.175 L -6.306,4.380 A 1.119,1.109 0 0 0 -6.849,4.272 Z" fill="#326ce5" fill-opacity="1" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+<path d="M -6.852,3.817 A 1.181,1.171 0 0 0 -7.304,3.932 l -6.178,2.951 a 1.181,1.171 0 0 0 -0.639,0.794 l -1.523,6.630 a 1.181,1.171 0 0 0 0.160,0.898 1.181,1.171 0 0 0 0.067,0.092 l 4.276,5.317 a 1.181,1.171 0 0 0 0.923,0.440 l 6.857,-0.001 a 1.181,1.171 0 0 0 0.923,-0.440 l 4.274,-5.317 a 1.181,1.171 0 0 0 0.228,-0.990 L 0.538,7.677 A 1.181,1.171 0 0 0 -0.100,6.883 L -6.279,3.932 A 1.181,1.171 0 0 0 -6.852,3.817 Z m 0.002,0.455 a 1.119,1.109 0 0 1 0.542,0.108 l 5.853,2.794 A 1.119,1.109 0 0 1 0.151,7.929 L 1.598,14.210 a 1.119,1.109 0 0 1 -0.216,0.939 l -4.049,5.037 a 1.119,1.109 0 0 1 -0.874,0.416 l -6.496,0.001 a 1.119,1.109 0 0 1 -0.874,-0.417 l -4.050,-5.036 a 1.119,1.109 0 0 1 -0.063,-0.088 1.119,1.109 0 0 1 -0.151,-0.851 l 1.443,-6.281 a 1.119,1.109 0 0 1 0.605,-0.752 l 5.852,-2.796 a 1.119,1.109 0 0 1 0.428,-0.108 z" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none"/>
+</g>
+<g transform="translate(-0.653,0.633)">
+<path fill="#ffffff" fill-rule="evenodd" stroke="none" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10" d="m 10.225,13.731 0,0 C 7.782,13.847 5.705,11.968 5.575,9.526 5.445,7.084 7.312,4.996 9.753,4.852 c 2.441,-0.143 4.540,1.710 4.698,4.151 l -1.757,0.113 c -0.095,-1.473 -1.363,-2.593 -2.837,-2.507 -1.474,0.086 -2.601,1.348 -2.523,2.822 0.078,1.474 1.333,2.609 2.808,2.539 z"/>
+<path fill="#ffffff" fill-rule="evenodd" stroke="none" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10" d="m 11.135,9.008 1.397,3.420 3.226,-3.420 z"/>
+</g>
+</g></symbol>
+<symbol id="hc-eee81267-icon-generic" viewBox="0 0 48 48"><polygon points="24.00,2.00 41.20,10.28 45.45,28.90 33.55,43.82 14.45,43.82 2.55,28.90 6.80,10.28" fill="#6e7781" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>
+  <rect x="15" y="15" width="18" height="18" rx="3" fill="none" stroke="#ffffff" stroke-width="2.5"/></symbol>
+<symbol id="hc-eee81267-icon-ingress" viewBox="0 0 18.035334 17.500378"><g transform="translate(-0.992,-1.174)">
+<g transform="matrix(1.014,0,0,1.014,16.902,-2.698)">
+<path d="m -6.849,4.272 a 1.119,1.109 0 0 0 -0.428,0.108 l -5.852,2.796 a 1.119,1.109 0 0 0 -0.605,0.752 l -1.443,6.281 a 1.119,1.109 0 0 0 0.151,0.851 1.119,1.109 0 0 0 0.063,0.088 l 4.050,5.036 a 1.119,1.109 0 0 0 0.874,0.417 l 6.496,-0.001 a 1.119,1.109 0 0 0 0.874,-0.416 L 1.381,15.149 A 1.119,1.109 0 0 0 1.598,14.210 L 0.152,7.928 A 1.119,1.109 0 0 0 -0.453,7.175 L -6.306,4.380 A 1.119,1.109 0 0 0 -6.849,4.272 Z" fill="#326ce5" fill-opacity="1" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+<path d="M -6.852,3.817 A 1.181,1.171 0 0 0 -7.304,3.932 l -6.178,2.951 a 1.181,1.171 0 0 0 -0.639,0.794 l -1.523,6.630 a 1.181,1.171 0 0 0 0.160,0.898 1.181,1.171 0 0 0 0.067,0.092 l 4.276,5.317 a 1.181,1.171 0 0 0 0.923,0.440 l 6.857,-0.001 a 1.181,1.171 0 0 0 0.923,-0.440 l 4.274,-5.317 a 1.181,1.171 0 0 0 0.228,-0.990 L 0.538,7.677 A 1.181,1.171 0 0 0 -0.100,6.883 L -6.279,3.932 A 1.181,1.171 0 0 0 -6.852,3.817 Z m 0.002,0.455 a 1.119,1.109 0 0 1 0.542,0.108 l 5.853,2.794 A 1.119,1.109 0 0 1 0.151,7.929 L 1.598,14.210 a 1.119,1.109 0 0 1 -0.216,0.939 l -4.049,5.037 a 1.119,1.109 0 0 1 -0.874,0.416 l -6.496,0.001 a 1.119,1.109 0 0 1 -0.874,-0.417 l -4.050,-5.036 a 1.119,1.109 0 0 1 -0.063,-0.088 1.119,1.109 0 0 1 -0.151,-0.851 l 1.443,-6.281 a 1.119,1.109 0 0 1 0.605,-0.752 l 5.852,-2.796 a 1.119,1.109 0 0 1 0.428,-0.108 z" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none"/>
+</g>
+<path d="m 12.757,13.997 -2.270,0 -4.920,-6.155 -1.423,0 0,-2.014 2.314,0 4.923,6.155 1.377,0 0,-1.593 3.119,2.599 -3.119,2.601 z m -2.476,-4.755 1.098,-1.375 1.377,0 0,1.593 3.119,-2.599 -3.119,-2.601 0,1.593 -2.270,0 -1.457,1.824 z m -3.597,1.364 -1.117,1.400 -1.423,0 0,2.014 2.314,0 1.478,-1.849 z" fill="#ffffff" fill-opacity="1" stroke="none" stroke-width="0.209"/>
+</g></symbol>
+<symbol id="hc-eee81267-icon-job" viewBox="0 0 18.035334 17.500378"><g transform="translate(-0.992,-1.174)">
+<g transform="matrix(1.014,0,0,1.014,16.902,-2.698)">
+<path d="m -6.849,4.272 a 1.119,1.109 0 0 0 -0.428,0.108 l -5.852,2.796 a 1.119,1.109 0 0 0 -0.605,0.752 l -1.443,6.281 a 1.119,1.109 0 0 0 0.151,0.851 1.119,1.109 0 0 0 0.063,0.088 l 4.050,5.036 a 1.119,1.109 0 0 0 0.874,0.417 l 6.496,-0.001 a 1.119,1.109 0 0 0 0.874,-0.416 L 1.381,15.149 A 1.119,1.109 0 0 0 1.598,14.210 L 0.152,7.928 A 1.119,1.109 0 0 0 -0.453,7.175 L -6.306,4.380 A 1.119,1.109 0 0 0 -6.849,4.272 Z" fill="#326ce5" fill-opacity="1" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+<path d="M -6.852,3.817 A 1.181,1.171 0 0 0 -7.304,3.932 l -6.178,2.951 a 1.181,1.171 0 0 0 -0.639,0.794 l -1.523,6.630 a 1.181,1.171 0 0 0 0.160,0.898 1.181,1.171 0 0 0 0.067,0.092 l 4.276,5.317 a 1.181,1.171 0 0 0 0.923,0.440 l 6.857,-0.001 a 1.181,1.171 0 0 0 0.923,-0.440 l 4.274,-5.317 a 1.181,1.171 0 0 0 0.228,-0.990 L 0.538,7.677 A 1.181,1.171 0 0 0 -0.100,6.883 L -6.279,3.932 A 1.181,1.171 0 0 0 -6.852,3.817 Z m 0.002,0.455 a 1.119,1.109 0 0 1 0.542,0.108 l 5.853,2.794 A 1.119,1.109 0 0 1 0.151,7.929 L 1.598,14.210 a 1.119,1.109 0 0 1 -0.216,0.939 l -4.049,5.037 a 1.119,1.109 0 0 1 -0.874,0.416 l -6.496,0.001 a 1.119,1.109 0 0 1 -0.874,-0.417 l -4.050,-5.036 a 1.119,1.109 0 0 1 -0.063,-0.088 1.119,1.109 0 0 1 -0.151,-0.851 l 1.443,-6.281 a 1.119,1.109 0 0 1 0.605,-0.752 l 5.852,-2.796 a 1.119,1.109 0 0 1 0.428,-0.108 z" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none"/>
+</g>
+<g transform="translate(0.304,1.092)">
+<rect y="10.877" x="5.452" height="2.142" width="2.202" opacity="1" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0.708" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="1.418, 1.418" stroke-dashoffset="23.045" stroke-opacity="1"/>
+<rect opacity="1" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0.708" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="1.418, 1.418" stroke-dashoffset="23.045" stroke-opacity="1" width="2.202" height="2.142" x="8.604" y="10.877"/>
+<rect y="10.877" x="11.756" height="2.142" width="2.202" opacity="1" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0.708" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="1.418, 1.418" stroke-dashoffset="23.045" stroke-opacity="1"/>
+<rect opacity="1" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0.708" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="1.418, 1.418" stroke-dashoffset="23.045" stroke-opacity="1" width="2.202" height="2.142" x="11.756" y="7.727"/>
+<rect y="7.760" x="8.614" height="2.142" width="2.202" opacity="1" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0.708" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="1.418, 1.418" stroke-dashoffset="23.045" stroke-opacity="1"/>
+<rect opacity="1" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0.708" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="1.418, 1.418" stroke-dashoffset="23.045" stroke-opacity="1" width="2.202" height="2.142" x="5.472" y="7.760"/>
+<rect y="4.643" x="11.756" height="2.142" width="2.202" opacity="1" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0.708" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="1.418, 1.418" stroke-dashoffset="23.045" stroke-opacity="1"/>
+</g>
+</g></symbol>
+<symbol id="hc-eee81267-icon-persistentvolumeclaim" viewBox="0 0 18.035334 17.500378"><g transform="translate(-0.992,-1.174)">
+<g transform="matrix(1.014,0,0,1.014,16.902,-2.698)">
+<path d="m -6.849,4.272 a 1.119,1.109 0 0 0 -0.428,0.108 l -5.852,2.796 a 1.119,1.109 0 0 0 -0.605,0.752 l -1.443,6.281 a 1.119,1.109 0 0 0 0.151,0.851 1.119,1.109 0 0 0 0.063,0.088 l 4.050,5.036 a 1.119,1.109 0 0 0 0.874,0.417 l 6.496,-0.001 a 1.119,1.109 0 0 0 0.874,-0.416 L 1.381,15.149 A 1.119,1.109 0 0 0 1.598,14.210 L 0.152,7.928 A 1.119,1.109 0 0 0 -0.453,7.175 L -6.306,4.380 A 1.119,1.109 0 0 0 -6.849,4.272 Z" fill="#326ce5" fill-opacity="1" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+<path d="M -6.852,3.817 A 1.181,1.171 0 0 0 -7.304,3.932 l -6.178,2.951 a 1.181,1.171 0 0 0 -0.639,0.794 l -1.523,6.630 a 1.181,1.171 0 0 0 0.160,0.898 1.181,1.171 0 0 0 0.067,0.092 l 4.276,5.317 a 1.181,1.171 0 0 0 0.923,0.440 l 6.857,-0.001 a 1.181,1.171 0 0 0 0.923,-0.440 l 4.274,-5.317 a 1.181,1.171 0 0 0 0.228,-0.990 L 0.538,7.677 A 1.181,1.171 0 0 0 -0.100,6.883 L -6.279,3.932 A 1.181,1.171 0 0 0 -6.852,3.817 Z m 0.002,0.455 a 1.119,1.109 0 0 1 0.542,0.108 l 5.853,2.794 A 1.119,1.109 0 0 1 0.151,7.929 L 1.598,14.210 a 1.119,1.109 0 0 1 -0.216,0.939 l -4.049,5.037 a 1.119,1.109 0 0 1 -0.874,0.416 l -6.496,0.001 a 1.119,1.109 0 0 1 -0.874,-0.417 l -4.050,-5.036 a 1.119,1.109 0 0 1 -0.063,-0.088 1.119,1.109 0 0 1 -0.151,-0.851 l 1.443,-6.281 a 1.119,1.109 0 0 1 0.605,-0.752 l 5.852,-2.796 a 1.119,1.109 0 0 1 0.428,-0.108 z" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none"/>
+</g>
+<path d="m 14.639,8.403 0,0 c 0,0.621 -2.072,1.124 -4.629,1.124 -2.556,0 -4.629,-0.503 -4.629,-1.124 l 0,0 c 0,-0.621 2.072,-1.124 4.629,-1.124 2.556,0 4.629,0.503 4.629,1.124 l 0,3.042 c 0,0.621 -2.072,1.124 -4.629,1.124 -2.556,0 -4.629,-0.503 -4.629,-1.124 l 0,-3.042" fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.529" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="2.116, 0.529" stroke-dashoffset="0" stroke-opacity="1"/>
+</g></symbol>
+<symbol id="hc-eee81267-icon-secret" viewBox="0 0 18.035334 17.500378"><g transform="translate(-0.992,-1.174)">
+<g transform="matrix(1.014,0,0,1.014,16.902,-2.698)">
+<path d="m -6.849,4.272 a 1.119,1.109 0 0 0 -0.428,0.108 l -5.852,2.796 a 1.119,1.109 0 0 0 -0.605,0.752 l -1.443,6.281 a 1.119,1.109 0 0 0 0.151,0.851 1.119,1.109 0 0 0 0.063,0.088 l 4.050,5.036 a 1.119,1.109 0 0 0 0.874,0.417 l 6.496,-0.001 a 1.119,1.109 0 0 0 0.874,-0.416 L 1.381,15.149 A 1.119,1.109 0 0 0 1.598,14.210 L 0.152,7.928 A 1.119,1.109 0 0 0 -0.453,7.175 L -6.306,4.380 A 1.119,1.109 0 0 0 -6.849,4.272 Z" fill="#326ce5" fill-opacity="1" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+<path d="M -6.852,3.817 A 1.181,1.171 0 0 0 -7.304,3.932 l -6.178,2.951 a 1.181,1.171 0 0 0 -0.639,0.794 l -1.523,6.630 a 1.181,1.171 0 0 0 0.160,0.898 1.181,1.171 0 0 0 0.067,0.092 l 4.276,5.317 a 1.181,1.171 0 0 0 0.923,0.440 l 6.857,-0.001 a 1.181,1.171 0 0 0 0.923,-0.440 l 4.274,-5.317 a 1.181,1.171 0 0 0 0.228,-0.990 L 0.538,7.677 A 1.181,1.171 0 0 0 -0.100,6.883 L -6.279,3.932 A 1.181,1.171 0 0 0 -6.852,3.817 Z m 0.002,0.455 a 1.119,1.109 0 0 1 0.542,0.108 l 5.853,2.794 A 1.119,1.109 0 0 1 0.151,7.929 L 1.598,14.210 a 1.119,1.109 0 0 1 -0.216,0.939 l -4.049,5.037 a 1.119,1.109 0 0 1 -0.874,0.416 l -6.496,0.001 a 1.119,1.109 0 0 1 -0.874,-0.417 l -4.050,-5.036 a 1.119,1.109 0 0 1 -0.063,-0.088 1.119,1.109 0 0 1 -0.151,-0.851 l 1.443,-6.281 a 1.119,1.109 0 0 1 0.605,-0.752 l 5.852,-2.796 a 1.119,1.109 0 0 1 0.428,-0.108 z" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none"/>
+</g>
+<g transform="translate(0.057,0.774)">
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 10.414,8.091 3.708,0"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.794" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="none" stroke-opacity="1" d="m 8.297,5.974 5.825,0"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 5.783,5.974 1.458,0"/>
+<path fill="#ffffff" fill-rule="evenodd" stroke="#326ce5" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10" stroke-opacity="1" d="m 7.718,8.432 0,0 c 0,-1.166 1.011,-2.112 2.258,-2.112 1.247,0 2.258,0.945 2.258,2.112 l -1.056,0 0,0 c 0,-0.583 -0.538,-1.056 -1.202,-1.056 -0.663,0 -1.202,0.472 -1.202,1.056 z"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 10.414,10.207 3.708,0"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 8.297,12.324 5.825,0"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.793" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 5.783,12.324 1.458,0"/>
+<path fill="#ffffff" fill-rule="evenodd" stroke="#326ce5" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10" stroke-opacity="1" d="m 7.162,8.369 5.616,0 0,3.658 -5.616,0 z"/>
+<circle r="0.555" cy="10.198" cx="9.970" opacity="1" fill="#326ce5" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0.264" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="0.529, 0.264" stroke-dashoffset="5.018" stroke-opacity="1"/>
+</g>
+</g></symbol>
+<symbol id="hc-eee81267-icon-service" viewBox="0 0 18.035334 17.500378"><g transform="translate(-0.992,-1.174)">
+<g transform="matrix(1.014,0,0,1.014,16.902,-2.698)">
+<path d="m -6.849,4.272 a 1.119,1.109 0 0 0 -0.428,0.108 l -5.852,2.796 a 1.119,1.109 0 0 0 -0.605,0.752 l -1.443,6.281 a 1.119,1.109 0 0 0 0.151,0.851 1.119,1.109 0 0 0 0.063,0.088 l 4.050,5.036 a 1.119,1.109 0 0 0 0.874,0.417 l 6.496,-0.001 a 1.119,1.109 0 0 0 0.874,-0.416 L 1.381,15.149 A 1.119,1.109 0 0 0 1.598,14.210 L 0.152,7.928 A 1.119,1.109 0 0 0 -0.453,7.175 L -6.306,4.380 A 1.119,1.109 0 0 0 -6.849,4.272 Z" fill="#326ce5" fill-opacity="1" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+<path d="M -6.852,3.817 A 1.181,1.171 0 0 0 -7.304,3.932 l -6.178,2.951 a 1.181,1.171 0 0 0 -0.639,0.794 l -1.523,6.630 a 1.181,1.171 0 0 0 0.160,0.898 1.181,1.171 0 0 0 0.067,0.092 l 4.276,5.317 a 1.181,1.171 0 0 0 0.923,0.440 l 6.857,-0.001 a 1.181,1.171 0 0 0 0.923,-0.440 l 4.274,-5.317 a 1.181,1.171 0 0 0 0.228,-0.990 L 0.538,7.677 A 1.181,1.171 0 0 0 -0.100,6.883 L -6.279,3.932 A 1.181,1.171 0 0 0 -6.852,3.817 Z m 0.002,0.455 a 1.119,1.109 0 0 1 0.542,0.108 l 5.853,2.794 A 1.119,1.109 0 0 1 0.151,7.929 L 1.598,14.210 a 1.119,1.109 0 0 1 -0.216,0.939 l -4.049,5.037 a 1.119,1.109 0 0 1 -0.874,0.416 l -6.496,0.001 a 1.119,1.109 0 0 1 -0.874,-0.417 l -4.050,-5.036 a 1.119,1.109 0 0 1 -0.063,-0.088 1.119,1.109 0 0 1 -0.151,-0.851 l 1.443,-6.281 a 1.119,1.109 0 0 1 0.605,-0.752 l 5.852,-2.796 a 1.119,1.109 0 0 1 0.428,-0.108 z" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none"/>
+</g>
+<g transform="translate(0.092,0.668)">
+<path fill="#ffffff" fill-rule="evenodd" stroke="none" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10" d="m 4.494,11.260 2.908,0 0,2.041 -2.908,0 z"/>
+<path fill="#ffffff" fill-rule="evenodd" stroke="none" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10" d="m 8.463,11.260 2.908,0 0,2.041 -2.908,0 z"/>
+<path fill="#ffffff" fill-rule="evenodd" stroke="none" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10" d="m 12.432,11.260 2.908,0 0,2.041 -2.908,0 z"/>
+<path fill="#ffffff" fill-rule="evenodd" stroke="none" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10" d="m 7.613,5.208 4.608,0 0,2.041 -4.608,0 z"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.529" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 9.917,7.249 0,2.005 -3.966,0 0,2.002"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.528" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="none" stroke-opacity="1" d="m 9.917,7.249 0,2.005 3.966,0 0,2.002"/>
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.529" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1" d="m 9.909,7.251 0,2.005 0.016,0 0,2.002"/>
+</g>
+</g></symbol>
+<symbol id="hc-eee81267-icon-statefulset" viewBox="0 0 18.035334 17.500378"><g transform="translate(-0.992,-1.174)">
+<g transform="matrix(1.014,0,0,1.014,16.937,-2.698)">
+<path d="m -6.849,4.272 a 1.119,1.109 0 0 0 -0.428,0.108 l -5.852,2.796 a 1.119,1.109 0 0 0 -0.605,0.752 l -1.443,6.281 a 1.119,1.109 0 0 0 0.151,0.851 1.119,1.109 0 0 0 0.063,0.088 l 4.050,5.036 a 1.119,1.109 0 0 0 0.874,0.417 l 6.496,-0.001 a 1.119,1.109 0 0 0 0.874,-0.416 L 1.381,15.149 A 1.119,1.109 0 0 0 1.598,14.210 L 0.152,7.928 A 1.119,1.109 0 0 0 -0.453,7.175 L -6.306,4.380 A 1.119,1.109 0 0 0 -6.849,4.272 Z" fill="#326ce5" fill-opacity="1" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none" stroke-opacity="1"/>
+<path d="M -6.852,3.817 A 1.181,1.171 0 0 0 -7.304,3.932 l -6.178,2.951 a 1.181,1.171 0 0 0 -0.639,0.794 l -1.523,6.630 a 1.181,1.171 0 0 0 0.160,0.898 1.181,1.171 0 0 0 0.067,0.092 l 4.276,5.317 a 1.181,1.171 0 0 0 0.923,0.440 l 6.857,-0.001 a 1.181,1.171 0 0 0 0.923,-0.440 l 4.274,-5.317 a 1.181,1.171 0 0 0 0.228,-0.990 L 0.538,7.677 A 1.181,1.171 0 0 0 -0.100,6.883 L -6.279,3.932 A 1.181,1.171 0 0 0 -6.852,3.817 Z m 0.002,0.455 a 1.119,1.109 0 0 1 0.542,0.108 l 5.853,2.794 A 1.119,1.109 0 0 1 0.151,7.929 L 1.598,14.210 a 1.119,1.109 0 0 1 -0.216,0.939 l -4.049,5.037 a 1.119,1.109 0 0 1 -0.874,0.416 l -6.496,0.001 a 1.119,1.109 0 0 1 -0.874,-0.417 l -4.050,-5.036 a 1.119,1.109 0 0 1 -0.063,-0.088 1.119,1.109 0 0 1 -0.151,-0.851 l 1.443,-6.281 a 1.119,1.109 0 0 1 0.605,-0.752 l 5.852,-2.796 a 1.119,1.109 0 0 1 0.428,-0.108 z" fill="#ffffff" fill-opacity="1" fill-rule="nonzero" stroke="none" stroke-width="0" stroke-miterlimit="4" stroke-dasharray="none"/>
+</g>
+<g transform="translate(0.268,1.092)">
+<path fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.529" stroke-linecap="square" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="1.587, 1.587" stroke-dashoffset="3.666" stroke-opacity="1" d="m 8.053,5.129 6.525,0 0,4.583 -6.525,0 z"/>
+<g>
+<path d="m 6.514,6.540 6.525,0 0,4.583 -6.525,0 z" fill="#326ce5" fill-opacity="1" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.529" stroke-linecap="square" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="1.587, 1.587" stroke-dashoffset="3.878" stroke-opacity="1"/>
+<path d="m 4.975,7.951 6.524,0 0,4.583 -6.524,0 z" fill="#ffffff" fill-rule="evenodd" stroke="none" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10"/>
+<path d="m 4.975,7.951 6.524,0 0,4.583 -6.524,0 z" fill="none" fill-rule="evenodd" stroke="#ffffff" stroke-width="0.529" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1"/>
+<path d="m 5.508,9.226 0,0 c 0,-0.429 1.221,-0.777 2.729,-0.777 1.507,0 2.729,0.348 2.729,0.777 l 0,0 c 0,0.429 -1.221,0.777 -2.729,0.777 -1.507,0 -2.729,-0.348 -2.729,-0.777 z" fill="#ffffff" fill-opacity="1" fill-rule="evenodd" stroke="none" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10"/>
+<path d="m 10.967,9.226 0,0 c 0,0.429 -1.221,0.777 -2.729,0.777 -1.507,0 -2.729,-0.348 -2.729,-0.777 l 0,0 c 0,-0.429 1.221,-0.777 2.729,-0.777 1.507,0 2.729,0.348 2.729,0.777 l 0,2.103 c 0,0.429 -1.221,0.777 -2.729,0.777 -1.507,0 -2.729,-0.348 -2.729,-0.777 l 0,-2.103" fill="#000000" fill-opacity="0" fill-rule="evenodd" stroke="none" stroke-width="0.264" stroke-linecap="square" stroke-miterlimit="10"/>
+<path d="m 10.967,9.226 0,0 c 0,0.429 -1.221,0.777 -2.729,0.777 -1.507,0 -2.729,-0.348 -2.729,-0.777 l 0,0 c 0,-0.429 1.221,-0.777 2.729,-0.777 1.507,0 2.729,0.348 2.729,0.777 l 0,2.103 c 0,0.429 -1.221,0.777 -2.729,0.777 -1.507,0 -2.729,-0.348 -2.729,-0.777 l 0,-2.103" fill="none" fill-rule="evenodd" stroke="#326ce5" stroke-width="0.529" stroke-linecap="butt" stroke-linejoin="round" stroke-miterlimit="10" stroke-opacity="1"/>
+</g>
+</g>
+</g></symbol>
+</defs>
+<g id="hc-eee81267-graph0" class="graph" transform="scale(1 1) rotate(0) translate(21.6 680.24)">
+<title>Architecture of harbor prod: 35 resources and 30 relationships. The outline lists every resource and relationship.</title>
+<polygon fill="white" stroke="none" points="-21.6,21.6 -21.6,-680.24 1876.6,-680.24 1876.6,21.6 -21.6,21.6"/>
+<text xml:space="preserve" text-anchor="start" x="9" y="-642.04" font-family="Arial" font-weight="bold" font-size="14.00">harbor · prod</text>
+<text xml:space="preserve" text-anchor="start" x="9" y="-626.84" font-family="Arial" font-size="9.00" fill="#57606a">Declared, client&#45;rendered configuration</text>
+<text xml:space="preserve" text-anchor="start" x="9" y="-615.04" font-family="Arial" font-size="9.00" fill="#57606a">helm v4.3.1</text>
+<text xml:space="preserve" text-anchor="start" x="9" y="-603.24" font-family="Arial" font-size="9.00" fill="#57606a">35 resources · 30 relationships</text>
+<text xml:space="preserve" text-anchor="start" x="9" y="-591.44" font-family="Arial" font-size="9.00" fill="#57606a">solid line: routes to, selects Pods</text>
+<text xml:space="preserve" text-anchor="start" x="9" y="-579.64" font-family="Arial" font-size="9.00" fill="#57606a">dashed line: uses ConfigMap, uses Secret</text>
+<text xml:space="preserve" text-anchor="start" x="9" y="-567.84" font-family="Arial" font-size="9.00" fill="#57606a">dotted line: mounts PVC</text>
+<g id="hc-eee81267-clust1" class="cluster">
+<title>cluster_g0</title>
+<path fill="white" stroke="#8c959f" stroke-dasharray="5,2" d="M20,-8C20,-8 1835,-8 1835,-8 1841,-8 1847,-14 1847,-20 1847,-20 1847,-541.04 1847,-541.04 1847,-547.04 1841,-553.04 1835,-553.04 1835,-553.04 20,-553.04 20,-553.04 14,-553.04 8,-547.04 8,-541.04 8,-541.04 8,-20 8,-20 8,-14 14,-8 20,-8"/>
+<text xml:space="preserve" text-anchor="start" x="16" y="-539.04" font-family="Arial" font-size="10.00" fill="#57606a">namespace harbor</text>
+</g>
+<g id="hc-eee81267-clust2" class="cluster">
+<title>cluster_g0_hooks</title>
+<path fill="#fff8c5" stroke="#d4a72c" d="M638,-136.56C638,-136.56 724,-136.56 724,-136.56 730,-136.56 736,-142.56 736,-148.56 736,-148.56 736,-254.12 736,-254.12 736,-260.12 730,-266.12 724,-266.12 724,-266.12 638,-266.12 638,-266.12 632,-266.12 626,-260.12 626,-254.12 626,-254.12 626,-148.56 626,-148.56 626,-142.56 632,-136.56 638,-136.56"/>
+<text xml:space="preserve" text-anchor="start" x="634" y="-252.12" font-family="Arial" font-size="10.00" fill="#7d4e00">Helm hooks</text>
+</g>
+<g id="hc-eee81267-node1" class="node">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;core</title>
+<use href="#hc-eee81267-icon-deployment" xlink:href="#hc-eee81267-icon-deployment" x="844" y="-228.24" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="837.99" y="-182.24" font-family="Arial" font-size="9.00" fill="#57606a">Deployment</text>
+<text xml:space="preserve" text-anchor="start" x="831.13" y="-170.54" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;core</text>
+<text xml:space="preserve" text-anchor="start" x="842.74" y="-156.24" font-family="Arial" font-size="9.00" fill="#57606a">replicas 3</text>
+</g>
+<g id="hc-eee81267-node7" class="node">
+<title>k8s/core/ConfigMap/namespaced/harbor/harbor&#45;core</title>
+<use href="#hc-eee81267-icon-configmap" xlink:href="#hc-eee81267-icon-configmap" x="653" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="649.24" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">ConfigMap</text>
+<text xml:space="preserve" text-anchor="start" x="640.13" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;core</text>
+</g>
+<g id="hc-eee81267-edge1" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;core&#45;&gt;k8s/core/ConfigMap/namespaced/harbor/harbor&#45;core</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M825.89,-177.34C798.27,-166.35 760.1,-148.85 730.97,-126.56 720.34,-118.43 710.2,-108.19 701.38,-98.11"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="703.36,-96.66 696.96,-92.92 699.63,-99.84 703.36,-96.66"/>
+<text xml:space="preserve" text-anchor="start" x="730.97" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses ConfigMap</text>
+</g>
+<g id="hc-eee81267-node16" class="node">
+<title>k8s/core/Secret/namespaced/harbor/harbor&#45;core</title>
+<use href="#hc-eee81267-icon-secret" xlink:href="#hc-eee81267-icon-secret" x="502" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="506.99" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">Secret</text>
+<text xml:space="preserve" text-anchor="start" x="489.13" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;core</text>
+</g>
+<g id="hc-eee81267-edge2" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;core&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;core</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M825.89,-169.44C803.39,-157.54 773.42,-143.62 745,-136.56 706.44,-126.98 601.04,-146.16 566.48,-126.56 555.18,-120.15 546.08,-109.74 539.02,-98.93"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="541.14,-97.69 535.41,-92.99 536.95,-100.24 541.14,-97.69"/>
+<text xml:space="preserve" text-anchor="start" x="566.48" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-node18" class="node">
+<title>k8s/core/Secret/namespaced/harbor/harbor&#45;jobservice</title>
+<use href="#hc-eee81267-icon-secret" xlink:href="#hc-eee81267-icon-secret" x="799" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="803.99" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">Secret</text>
+<text xml:space="preserve" text-anchor="start" x="770.54" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;jobservice</text>
+</g>
+<g id="hc-eee81267-edge3" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;core&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;jobservice</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M889.04,-150.68C893.6,-139.23 895.36,-126.84 890,-115.76 886.25,-108.01 880.91,-100.97 874.79,-94.7"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="876.52,-92.97 869.76,-89.93 873.15,-96.52 876.52,-92.97"/>
+<text xml:space="preserve" text-anchor="start" x="892.96" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-node2" class="node">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;exporter</title>
+<use href="#hc-eee81267-icon-deployment" xlink:href="#hc-eee81267-icon-deployment" x="293" y="-386.6" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="286.99" y="-340.6" font-family="Arial" font-size="9.00" fill="#57606a">Deployment</text>
+<text xml:space="preserve" text-anchor="start" x="269.74" y="-328.9" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;exporter</text>
+<text xml:space="preserve" text-anchor="start" x="291.74" y="-314.6" font-family="Arial" font-size="9.00" fill="#57606a">replicas 1</text>
+</g>
+<g id="hc-eee81267-node8" class="node">
+<title>k8s/core/ConfigMap/namespaced/harbor/harbor&#45;exporter&#45;env</title>
+<use href="#hc-eee81267-icon-configmap" xlink:href="#hc-eee81267-icon-configmap" x="420" y="-222.34" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="416.24" y="-176.34" font-family="Arial" font-size="9.00" fill="#57606a">ConfigMap</text>
+<text xml:space="preserve" text-anchor="start" x="385.43" y="-164.64" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;exporter&#45;env</text>
+</g>
+<g id="hc-eee81267-edge4" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;exporter&#45;&gt;k8s/core/ConfigMap/namespaced/harbor/harbor&#45;exporter&#45;env</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M343.05,-309.24C361.97,-285.94 385.89,-256.5 404.98,-232.99"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="406.83,-234.6 409.34,-227.62 403.03,-231.51 406.83,-234.6"/>
+<text xml:space="preserve" text-anchor="start" x="370.69" y="-275.92" font-family="Arial" font-size="9.00" fill="#57606a">uses ConfigMap</text>
+</g>
+<g id="hc-eee81267-node17" class="node">
+<title>k8s/core/Secret/namespaced/harbor/harbor&#45;exporter</title>
+<use href="#hc-eee81267-icon-secret" xlink:href="#hc-eee81267-icon-secret" x="280" y="-222.34" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="284.99" y="-176.34" font-family="Arial" font-size="9.00" fill="#57606a">Secret</text>
+<text xml:space="preserve" text-anchor="start" x="256.74" y="-164.64" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;exporter</text>
+</g>
+<g id="hc-eee81267-edge5" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;exporter&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;exporter</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M307.72,-309.24C305.83,-286.54 303.46,-258.01 301.53,-234.82"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="303.99,-234.8 300.97,-228.02 299.11,-235.2 303.99,-234.8"/>
+<text xml:space="preserve" text-anchor="start" x="305.66" y="-275.92" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-node3" class="node">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;jobservice</title>
+<use href="#hc-eee81267-icon-deployment" xlink:href="#hc-eee81267-icon-deployment" x="146" y="-228.24" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="139.99" y="-182.24" font-family="Arial" font-size="9.00" fill="#57606a">Deployment</text>
+<text xml:space="preserve" text-anchor="start" x="117.54" y="-170.54" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;jobservice</text>
+<text xml:space="preserve" text-anchor="start" x="144.74" y="-156.24" font-family="Arial" font-size="9.00" fill="#57606a">replicas 2</text>
+</g>
+<g id="hc-eee81267-node9" class="node">
+<title>k8s/core/ConfigMap/namespaced/harbor/harbor&#45;jobservice</title>
+<use href="#hc-eee81267-icon-configmap" xlink:href="#hc-eee81267-icon-configmap" x="358" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="354.24" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">ConfigMap</text>
+<text xml:space="preserve" text-anchor="start" x="329.54" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;jobservice</text>
+</g>
+<g id="hc-eee81267-edge7" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;jobservice&#45;&gt;k8s/core/ConfigMap/namespaced/harbor/harbor&#45;jobservice</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M205.95,-150.56C219.93,-138.48 236.03,-125.77 251.97,-115.76 274.22,-101.79 282.16,-102.82 306,-91.76 309.47,-90.15 313.03,-88.48 316.61,-86.79"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="317.57,-89.05 322.84,-83.83 315.47,-84.62 317.57,-89.05"/>
+<text xml:space="preserve" text-anchor="start" x="251.97" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses ConfigMap</text>
+</g>
+<g id="hc-eee81267-node10" class="node">
+<title>k8s/core/ConfigMap/namespaced/harbor/harbor&#45;jobservice&#45;env</title>
+<use href="#hc-eee81267-icon-configmap" xlink:href="#hc-eee81267-icon-configmap" x="67" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="63.24" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">ConfigMap</text>
+<text xml:space="preserve" text-anchor="start" x="27.23" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;jobservice&#45;env</text>
+</g>
+<g id="hc-eee81267-edge8" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;jobservice&#45;&gt;k8s/core/ConfigMap/namespaced/harbor/harbor&#45;jobservice&#45;env</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M112.31,-160.98C100.52,-151.61 89.53,-140.09 82.97,-126.56 79.06,-118.51 77.61,-109.28 77.53,-100.25"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="79.97,-100.6 77.76,-93.52 75.07,-100.43 79.97,-100.6"/>
+<text xml:space="preserve" text-anchor="start" x="82.97" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses ConfigMap</text>
+</g>
+<g id="hc-eee81267-node14" class="node">
+<title>k8s/core/PersistentVolumeClaim/namespaced/harbor/harbor&#45;jobservice</title>
+<use href="#hc-eee81267-icon-persistentvolumeclaim" xlink:href="#hc-eee81267-icon-persistentvolumeclaim" x="218" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="189.23" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">PersistentVolumeClaim</text>
+<text xml:space="preserve" text-anchor="start" x="189.54" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;jobservice</text>
+</g>
+<g id="hc-eee81267-edge6" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;jobservice&#45;&gt;k8s/core/PersistentVolumeClaim/namespaced/harbor/harbor&#45;jobservice</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.5" stroke-dasharray="1,5" d="M155.02,-150.9C154.17,-139.09 155.2,-126.45 160.48,-115.76 164.62,-107.37 170.63,-99.85 177.47,-93.24"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.5" points="178.7,-95.44 182.27,-88.94 175.43,-91.79 178.7,-95.44"/>
+<text xml:space="preserve" text-anchor="start" x="160.48" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">mounts PVC</text>
+</g>
+<g id="hc-eee81267-edge9" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;jobservice&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;core</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M207.8,-150.62C215.74,-145.1 224.28,-140.11 233,-136.56 269.86,-121.54 282.93,-134.18 322,-126.56 378.18,-115.6 392.26,-111.47 446,-91.76 455.85,-88.15 466.2,-83.78 475.95,-79.41"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="476.96,-81.64 482.31,-76.5 474.93,-77.18 476.96,-81.64"/>
+<text xml:space="preserve" text-anchor="start" x="372.29" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-edge10" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;jobservice&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;jobservice</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M206.37,-150.7C214.66,-144.94 223.69,-139.85 233,-136.56 262.76,-126.04 776.45,-146.4 801,-126.56 809.11,-120.01 813.59,-110.21 815.97,-100.06"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="818.36,-100.62 817.18,-93.3 813.53,-99.76 818.36,-100.62"/>
+<text xml:space="preserve" text-anchor="start" x="809.42" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-node4" class="node">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;portal</title>
+<use href="#hc-eee81267-icon-deployment" xlink:href="#hc-eee81267-icon-deployment" x="1604" y="-228.24" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1597.99" y="-182.24" font-family="Arial" font-size="9.00" fill="#57606a">Deployment</text>
+<text xml:space="preserve" text-anchor="start" x="1587.47" y="-170.54" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;portal</text>
+<text xml:space="preserve" text-anchor="start" x="1602.74" y="-156.24" font-family="Arial" font-size="9.00" fill="#57606a">replicas 3</text>
+</g>
+<g id="hc-eee81267-node11" class="node">
+<title>k8s/core/ConfigMap/namespaced/harbor/harbor&#45;portal</title>
+<use href="#hc-eee81267-icon-configmap" xlink:href="#hc-eee81267-icon-configmap" x="1775" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1771.24" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">ConfigMap</text>
+<text xml:space="preserve" text-anchor="start" x="1758.47" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;portal</text>
+</g>
+<g id="hc-eee81267-edge11" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;portal&#45;&gt;k8s/core/ConfigMap/namespaced/harbor/harbor&#45;portal</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M1661.69,-169.85C1682.35,-158.36 1707.5,-143.05 1728,-126.56 1738.6,-118.04 1749.15,-107.84 1758.56,-97.94"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="1760.35,-99.61 1763.34,-92.82 1756.77,-96.27 1760.35,-99.61"/>
+<text xml:space="preserve" text-anchor="start" x="1739.71" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses ConfigMap</text>
+</g>
+<g id="hc-eee81267-node5" class="node">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;registry</title>
+<use href="#hc-eee81267-icon-deployment" xlink:href="#hc-eee81267-icon-deployment" x="1311" y="-228.24" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1304.99" y="-182.24" font-family="Arial" font-size="9.00" fill="#57606a">Deployment</text>
+<text xml:space="preserve" text-anchor="start" x="1289.57" y="-170.54" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;registry</text>
+<text xml:space="preserve" text-anchor="start" x="1309.74" y="-156.24" font-family="Arial" font-size="9.00" fill="#57606a">replicas 3</text>
+</g>
+<g id="hc-eee81267-node12" class="node">
+<title>k8s/core/ConfigMap/namespaced/harbor/harbor&#45;registry</title>
+<use href="#hc-eee81267-icon-configmap" xlink:href="#hc-eee81267-icon-configmap" x="1654" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1650.24" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">ConfigMap</text>
+<text xml:space="preserve" text-anchor="start" x="1632.57" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;registry</text>
+</g>
+<g id="hc-eee81267-edge13" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;registry&#45;&gt;k8s/core/ConfigMap/namespaced/harbor/harbor&#45;registry</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M1373.6,-183.15C1423.15,-174.13 1504.76,-156.14 1570,-126.56 1587.7,-118.53 1605.72,-107.53 1621.58,-96.68"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="1622.87,-98.76 1627.22,-92.75 1620.08,-94.74 1622.87,-98.76"/>
+<text xml:space="preserve" text-anchor="start" x="1590.9" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses ConfigMap</text>
+</g>
+<g id="hc-eee81267-node13" class="node">
+<title>k8s/core/ConfigMap/namespaced/harbor/harbor&#45;registryctl</title>
+<use href="#hc-eee81267-icon-configmap" xlink:href="#hc-eee81267-icon-configmap" x="938" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="934.24" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">ConfigMap</text>
+<text xml:space="preserve" text-anchor="start" x="910.16" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;registryctl</text>
+</g>
+<g id="hc-eee81267-edge14" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;registry&#45;&gt;k8s/core/ConfigMap/namespaced/harbor/harbor&#45;registryctl</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M1284.3,-169.57C1242.11,-150.22 1181.76,-123.27 1157,-115.76 1099.94,-98.45 1081.64,-110.41 1025,-91.76 1021.65,-90.66 1018.25,-89.42 1014.86,-88.09"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="1016.05,-85.93 1008.64,-85.52 1014.18,-90.46 1016.05,-85.93"/>
+<text xml:space="preserve" text-anchor="start" x="1186.19" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses ConfigMap</text>
+</g>
+<g id="hc-eee81267-node15" class="node">
+<title>k8s/core/PersistentVolumeClaim/namespaced/harbor/harbor&#45;registry</title>
+<use href="#hc-eee81267-icon-persistentvolumeclaim" xlink:href="#hc-eee81267-icon-persistentvolumeclaim" x="1077" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1048.23" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">PersistentVolumeClaim</text>
+<text xml:space="preserve" text-anchor="start" x="1055.57" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;registry</text>
+</g>
+<g id="hc-eee81267-edge12" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;registry&#45;&gt;k8s/core/PersistentVolumeClaim/namespaced/harbor/harbor&#45;registry</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.5" stroke-dasharray="1,5" d="M1301.51,-150.58C1290.84,-137.77 1277.65,-124.61 1263,-115.76 1224.61,-92.58 1207.19,-106.95 1165,-91.76 1161.83,-90.62 1158.61,-89.38 1155.38,-88.07"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.5" points="1156.34,-85.81 1148.94,-85.34 1154.43,-90.33 1156.34,-85.81"/>
+<text xml:space="preserve" text-anchor="start" x="1276.19" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">mounts PVC</text>
+</g>
+<g id="hc-eee81267-edge15" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;registry&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;core</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M1284.4,-181.27C1191.26,-162.37 981.99,-120.17 949,-115.76 802.37,-96.14 761.87,-121.75 617,-91.76 599.14,-88.06 580.07,-81.91 563.6,-75.86"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="564.86,-73.72 557.45,-73.55 563.14,-78.3 564.86,-73.72"/>
+<text xml:space="preserve" text-anchor="start" x="1004.9" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-edge16" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;registry&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;jobservice</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M1284.58,-178.63C1238.39,-166.3 1164.1,-146 1100.48,-126.56 1085.93,-122.11 1082.82,-119.18 1068,-115.76 988.92,-97.54 964.73,-115.07 887,-91.76 883.58,-90.73 880.12,-89.56 876.67,-88.28"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="877.73,-86.07 870.32,-85.78 875.94,-90.62 877.73,-86.07"/>
+<text xml:space="preserve" text-anchor="start" x="1100.48" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-node19" class="node">
+<title>k8s/core/Secret/namespaced/harbor/harbor&#45;registry</title>
+<use href="#hc-eee81267-icon-secret" xlink:href="#hc-eee81267-icon-secret" x="1210" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1214.99" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">Secret</text>
+<text xml:space="preserve" text-anchor="start" x="1188.57" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;registry</text>
+</g>
+<g id="hc-eee81267-edge17" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;registry&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;registry</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M1356.03,-150.88C1360.82,-138.95 1362.26,-126.24 1355,-115.76 1337.7,-90.79 1318.66,-104.32 1291,-91.76 1287.54,-90.19 1284,-88.51 1280.45,-86.76"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="1281.69,-84.64 1274.33,-83.69 1279.49,-89.02 1281.69,-84.64"/>
+<text xml:space="preserve" text-anchor="start" x="1359.13" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-node20" class="node">
+<title>k8s/core/Secret/namespaced/harbor/harbor&#45;registry&#45;htpasswd</title>
+<use href="#hc-eee81267-icon-secret" xlink:href="#hc-eee81267-icon-secret" x="1363" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1367.99" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">Secret</text>
+<text xml:space="preserve" text-anchor="start" x="1314.38" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;registry&#45;htpasswd</text>
+</g>
+<g id="hc-eee81267-edge18" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;registry&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;registry&#45;htpasswd</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M1373.62,-178C1399.07,-168.43 1428.82,-152.33 1444,-126.56 1449.82,-116.67 1447.58,-106.99 1441.3,-98.16"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="1443.33,-96.76 1436.95,-92.98 1439.58,-99.91 1443.33,-96.76"/>
+<text xml:space="preserve" text-anchor="start" x="1447.34" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-node21" class="node">
+<title>k8s/core/Secret/namespaced/harbor/harbor&#45;registryctl</title>
+<use href="#hc-eee81267-icon-secret" xlink:href="#hc-eee81267-icon-secret" x="1522" y="-87.88" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1526.99" y="-41.88" font-family="Arial" font-size="9.00" fill="#57606a">Secret</text>
+<text xml:space="preserve" text-anchor="start" x="1494.16" y="-30.18" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;registryctl</text>
+</g>
+<g id="hc-eee81267-edge19" class="edge">
+<title>k8s/apps/Deployment/namespaced/harbor/harbor&#45;registry&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;registryctl</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M1373.48,-183.42C1411.89,-175.45 1466.88,-159.03 1504,-126.56 1512.39,-119.22 1519.13,-109.43 1524.39,-99.56"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="1526.59,-100.65 1527.5,-93.29 1522.19,-98.47 1526.59,-100.65"/>
+<text xml:space="preserve" text-anchor="start" x="1513.98" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-node6" class="node">
+<title>k8s/apps/StatefulSet/namespaced/harbor/harbor&#45;trivy</title>
+<use href="#hc-eee81267-icon-statefulset" xlink:href="#hc-eee81267-icon-statefulset" x="550" y="-386.6" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="545.99" y="-340.6" font-family="Arial" font-size="9.00" fill="#57606a">StatefulSet</text>
+<text xml:space="preserve" text-anchor="start" x="537.13" y="-328.9" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;trivy</text>
+<text xml:space="preserve" text-anchor="start" x="548.74" y="-314.6" font-family="Arial" font-size="9.00" fill="#57606a">replicas 2</text>
+</g>
+<g id="hc-eee81267-node22" class="node">
+<title>k8s/core/Secret/namespaced/harbor/harbor&#45;trivy</title>
+<use href="#hc-eee81267-icon-secret" xlink:href="#hc-eee81267-icon-secret" x="550" y="-222.34" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="554.99" y="-176.34" font-family="Arial" font-size="9.00" fill="#57606a">Secret</text>
+<text xml:space="preserve" text-anchor="start" x="537.13" y="-164.64" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;trivy</text>
+</g>
+<g id="hc-eee81267-edge20" class="edge">
+<title>k8s/apps/StatefulSet/namespaced/harbor/harbor&#45;trivy&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;trivy</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M568,-309.24C568,-286.54 568,-258.01 568,-234.82"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="570.45,-235.03 568,-228.03 565.55,-235.03 570.45,-235.03"/>
+<text xml:space="preserve" text-anchor="start" x="568" y="-275.92" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+<g id="hc-eee81267-node23" class="node">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;core</title>
+<use href="#hc-eee81267-icon-service" xlink:href="#hc-eee81267-icon-service" x="1095" y="-380.7" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1097.99" y="-334.7" font-family="Arial" font-size="9.00" fill="#57606a">Service</text>
+<text xml:space="preserve" text-anchor="start" x="1082.13" y="-323" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;core</text>
+</g>
+<g id="hc-eee81267-edge23" class="edge">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;core&#45;&gt;k8s/apps/Deployment/namespaced/harbor/harbor&#45;core</title>
+<path fill="none" stroke="#1f2328" stroke-width="2" d="M1077.04,-326.3C1032.03,-298.26 954.95,-250.24 906.33,-219.96"/>
+<polygon fill="#1f2328" stroke="#1f2328" stroke-width="2" points="907.7,-217.92 900.46,-216.3 905.11,-222.08 907.7,-217.92"/>
+<text xml:space="preserve" text-anchor="start" x="1009.98" y="-275.92" font-family="Arial" font-size="9.00" fill="#57606a">selects Pods</text>
+</g>
+<g id="hc-eee81267-node24" class="node">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;exporter</title>
+<use href="#hc-eee81267-icon-service" xlink:href="#hc-eee81267-icon-service" x="293" y="-515.16" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="295.99" y="-469.16" font-family="Arial" font-size="9.00" fill="#57606a">Service</text>
+<text xml:space="preserve" text-anchor="start" x="269.74" y="-457.46" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;exporter</text>
+</g>
+<g id="hc-eee81267-edge24" class="edge">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;exporter&#45;&gt;k8s/apps/Deployment/namespaced/harbor/harbor&#45;exporter</title>
+<path fill="none" stroke="#1f2328" stroke-width="2" d="M311,-449.39C311,-434.41 311,-416.49 311,-400.05"/>
+<polygon fill="#1f2328" stroke="#1f2328" stroke-width="2" points="313.45,-400.07 311,-393.07 308.55,-400.07 313.45,-400.07"/>
+<text xml:space="preserve" text-anchor="start" x="311" y="-416.28" font-family="Arial" font-size="9.00" fill="#57606a">selects Pods</text>
+</g>
+<g id="hc-eee81267-node25" class="node">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;jobservice</title>
+<use href="#hc-eee81267-icon-service" xlink:href="#hc-eee81267-icon-service" x="146" y="-380.7" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="148.99" y="-334.7" font-family="Arial" font-size="9.00" fill="#57606a">Service</text>
+<text xml:space="preserve" text-anchor="start" x="117.54" y="-323" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;jobservice</text>
+</g>
+<g id="hc-eee81267-edge25" class="edge">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;jobservice&#45;&gt;k8s/apps/Deployment/namespaced/harbor/harbor&#45;jobservice</title>
+<path fill="none" stroke="#1f2328" stroke-width="2" d="M164,-315.16C164,-293.8 164,-265.76 164,-241.87"/>
+<polygon fill="#1f2328" stroke="#1f2328" stroke-width="2" points="166.45,-241.94 164,-234.94 161.55,-241.94 166.45,-241.94"/>
+<text xml:space="preserve" text-anchor="start" x="164" y="-275.92" font-family="Arial" font-size="9.00" fill="#57606a">selects Pods</text>
+</g>
+<g id="hc-eee81267-node26" class="node">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;portal</title>
+<use href="#hc-eee81267-icon-service" xlink:href="#hc-eee81267-icon-service" x="1432" y="-380.7" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1434.99" y="-334.7" font-family="Arial" font-size="9.00" fill="#57606a">Service</text>
+<text xml:space="preserve" text-anchor="start" x="1415.47" y="-323" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;portal</text>
+</g>
+<g id="hc-eee81267-edge26" class="edge">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;portal&#45;&gt;k8s/apps/Deployment/namespaced/harbor/harbor&#45;portal</title>
+<path fill="none" stroke="#1f2328" stroke-width="2" d="M1486.9,-315.16C1512.63,-291.76 1547.19,-260.35 1574.91,-235.15"/>
+<polygon fill="#1f2328" stroke="#1f2328" stroke-width="2" points="1576.39,-237.11 1579.93,-230.59 1573.1,-233.48 1576.39,-237.11"/>
+<text xml:space="preserve" text-anchor="start" x="1530.84" y="-275.92" font-family="Arial" font-size="9.00" fill="#57606a">selects Pods</text>
+</g>
+<g id="hc-eee81267-node27" class="node">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;registry</title>
+<use href="#hc-eee81267-icon-service" xlink:href="#hc-eee81267-icon-service" x="1311" y="-380.7" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1313.99" y="-334.7" font-family="Arial" font-size="9.00" fill="#57606a">Service</text>
+<text xml:space="preserve" text-anchor="start" x="1289.57" y="-323" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;registry</text>
+</g>
+<g id="hc-eee81267-edge27" class="edge">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;registry&#45;&gt;k8s/apps/Deployment/namespaced/harbor/harbor&#45;registry</title>
+<path fill="none" stroke="#1f2328" stroke-width="2" d="M1329,-315.16C1329,-293.8 1329,-265.76 1329,-241.87"/>
+<polygon fill="#1f2328" stroke="#1f2328" stroke-width="2" points="1331.45,-241.94 1329,-234.94 1326.55,-241.94 1331.45,-241.94"/>
+<text xml:space="preserve" text-anchor="start" x="1329" y="-275.92" font-family="Arial" font-size="9.00" fill="#57606a">selects Pods</text>
+</g>
+<g id="hc-eee81267-node28" class="node">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;trivy</title>
+<use href="#hc-eee81267-icon-service" xlink:href="#hc-eee81267-icon-service" x="550" y="-515.16" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="552.99" y="-469.16" font-family="Arial" font-size="9.00" fill="#57606a">Service</text>
+<text xml:space="preserve" text-anchor="start" x="537.13" y="-457.46" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;trivy</text>
+</g>
+<g id="hc-eee81267-edge28" class="edge">
+<title>k8s/core/Service/namespaced/harbor/harbor&#45;trivy&#45;&gt;k8s/apps/StatefulSet/namespaced/harbor/harbor&#45;trivy</title>
+<path fill="none" stroke="#1f2328" stroke-width="2" d="M568,-449.39C568,-434.41 568,-416.49 568,-400.05"/>
+<polygon fill="#1f2328" stroke="#1f2328" stroke-width="2" points="570.45,-400.07 568,-393.07 565.55,-400.07 570.45,-400.07"/>
+<text xml:space="preserve" text-anchor="start" x="568" y="-416.28" font-family="Arial" font-size="9.00" fill="#57606a">selects Pods</text>
+</g>
+<g id="hc-eee81267-node29" class="node">
+<title>k8s/monitoring.coreos.com/ServiceMonitor/unknown/harbor/harbor</title>
+<use href="#hc-eee81267-icon-generic" xlink:href="#hc-eee81267-icon-generic" x="848" y="-515.16" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="835.99" y="-469.16" font-family="Arial" font-size="9.00" fill="#57606a">ServiceMonitor</text>
+<text xml:space="preserve" text-anchor="start" x="848.58" y="-457.46" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor</text>
+</g>
+<g id="hc-eee81267-node30" class="node">
+<title>k8s/networking.k8s.io/Ingress/namespaced/harbor/harbor&#45;ingress</title>
+<use href="#hc-eee81267-icon-ingress" xlink:href="#hc-eee81267-icon-ingress" x="1160" y="-515.16" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1163.24" y="-469.16" font-family="Arial" font-size="9.00" fill="#57606a">Ingress</text>
+<text xml:space="preserve" text-anchor="start" x="1139.19" y="-457.46" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;ingress</text>
+</g>
+<g id="hc-eee81267-edge29" class="edge">
+<title>k8s/networking.k8s.io/Ingress/namespaced/harbor/harbor&#45;ingress&#45;&gt;k8s/core/Service/namespaced/harbor/harbor&#45;core</title>
+<path fill="none" stroke="#1f2328" stroke-width="2" d="M1161.43,-449.39C1153.03,-432.27 1142.73,-411.29 1133.8,-393.09"/>
+<polygon fill="#1f2328" stroke="#1f2328" stroke-width="2" points="1136.16,-392.33 1130.87,-387.12 1131.76,-394.49 1136.16,-392.33"/>
+<text xml:space="preserve" text-anchor="start" x="1149.39" y="-416.28" font-family="Arial" font-size="9.00" fill="#57606a">routes to</text>
+</g>
+<g id="hc-eee81267-edge30" class="edge">
+<title>k8s/networking.k8s.io/Ingress/namespaced/harbor/harbor&#45;ingress&#45;&gt;k8s/core/Service/namespaced/harbor/harbor&#45;portal</title>
+<path fill="none" stroke="#1f2328" stroke-width="2" d="M1221.79,-467.06C1265.88,-450.19 1335.3,-421.82 1392,-390.48 1395.33,-388.64 1398.71,-386.66 1402.08,-384.59"/>
+<polygon fill="#1f2328" stroke="#1f2328" stroke-width="2" points="1403.22,-386.77 1407.83,-380.96 1400.6,-382.63 1403.22,-386.77"/>
+<text xml:space="preserve" text-anchor="start" x="1340.76" y="-416.28" font-family="Arial" font-size="9.00" fill="#57606a">routes to</text>
+</g>
+<g id="hc-eee81267-node31" class="node">
+<title>k8s/policy/PodDisruptionBudget/namespaced/harbor/harbor&#45;core</title>
+<use href="#hc-eee81267-icon-generic" xlink:href="#hc-eee81267-icon-generic" x="1321" y="-515.16" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1296.47" y="-469.16" font-family="Arial" font-size="9.00" fill="#57606a">PodDisruptionBudget</text>
+<text xml:space="preserve" text-anchor="start" x="1308.13" y="-457.46" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;core</text>
+</g>
+<g id="hc-eee81267-node32" class="node">
+<title>k8s/policy/PodDisruptionBudget/namespaced/harbor/harbor&#45;jobservice</title>
+<use href="#hc-eee81267-icon-generic" xlink:href="#hc-eee81267-icon-generic" x="1474" y="-515.16" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1449.47" y="-469.16" font-family="Arial" font-size="9.00" fill="#57606a">PodDisruptionBudget</text>
+<text xml:space="preserve" text-anchor="start" x="1445.54" y="-457.46" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;jobservice</text>
+</g>
+<g id="hc-eee81267-node33" class="node">
+<title>k8s/policy/PodDisruptionBudget/namespaced/harbor/harbor&#45;portal</title>
+<use href="#hc-eee81267-icon-generic" xlink:href="#hc-eee81267-icon-generic" x="1618" y="-515.16" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1593.47" y="-469.16" font-family="Arial" font-size="9.00" fill="#57606a">PodDisruptionBudget</text>
+<text xml:space="preserve" text-anchor="start" x="1601.47" y="-457.46" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;portal</text>
+</g>
+<g id="hc-eee81267-node34" class="node">
+<title>k8s/policy/PodDisruptionBudget/namespaced/harbor/harbor&#45;registry</title>
+<use href="#hc-eee81267-icon-generic" xlink:href="#hc-eee81267-icon-generic" x="1754" y="-515.16" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="1729.47" y="-469.16" font-family="Arial" font-size="9.00" fill="#57606a">PodDisruptionBudget</text>
+<text xml:space="preserve" text-anchor="start" x="1732.57" y="-457.46" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">harbor&#45;registry</text>
+</g>
+<g id="hc-eee81267-node35" class="node">
+<title>k8s/batch/Job/namespaced/harbor/migration&#45;job</title>
+<use href="#hc-eee81267-icon-job" xlink:href="#hc-eee81267-icon-job" x="663" y="-228.24" width="36" height="36"/>
+<text xml:space="preserve" text-anchor="start" x="673.74" y="-182.24" font-family="Arial" font-size="9.00" fill="#57606a">Job</text>
+<text xml:space="preserve" text-anchor="start" x="645.86" y="-170.54" font-family="Arial" font-weight="bold" font-size="11.00" fill="#1f2328">migration&#45;job</text>
+<text xml:space="preserve" text-anchor="start" x="645.47" y="-156.24" font-family="Arial" font-size="9.00" fill="#57606a">hook pre&#45;upgrade</text>
+</g>
+<g id="hc-eee81267-edge21" class="edge">
+<title>k8s/batch/Job/namespaced/harbor/migration&#45;job&#45;&gt;k8s/core/ConfigMap/namespaced/harbor/harbor&#45;core</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M648.92,-150.72C644.68,-145.86 640.3,-141.04 636,-136.56 631.41,-131.79 627.65,-132.61 624.97,-126.56 620.14,-115.68 623.27,-104.65 629.7,-94.7"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="631.63,-96.21 633.82,-89.13 627.69,-93.3 631.63,-96.21"/>
+<text xml:space="preserve" text-anchor="start" x="624.97" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses ConfigMap</text>
+</g>
+<g id="hc-eee81267-edge22" class="edge">
+<title>k8s/batch/Job/namespaced/harbor/migration&#45;job&#45;&gt;k8s/core/Secret/namespaced/harbor/harbor&#45;core</title>
+<path fill="none" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5,2" d="M654.53,-150.58C649.07,-144.99 642.86,-139.99 636,-136.56 617.24,-127.18 461.91,-141.78 447.48,-126.56 431.27,-109.47 452.67,-91.19 476.33,-77.78"/>
+<polygon fill="none" stroke="#6e7781" stroke-width="1.2" points="477.46,-79.96 482.45,-74.47 475.13,-75.65 477.46,-79.96"/>
+<text xml:space="preserve" text-anchor="start" x="447.48" y="-117.56" font-family="Arial" font-size="9.00" fill="#57606a">uses Secret</text>
+</g>
+</g>
+</svg>

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "manifestPath": "manifests.yaml",
+  "provenance": {
+    "producer": "other",
+    "release": "rs",
+    "profile": "cases",
+    "namespace": "shop",
+    "sourceRevision": null,
+    "generatedAt": "2026-11-03T00:00:00Z",
+    "mode": "unknown"
+  }
+}

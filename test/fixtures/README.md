@@ -42,5 +42,6 @@ The chart's `values.yaml` sets `secret.apiToken: HELM_ARCH_SENTINEL_9f2c41`. It 
 | `malformed` | Invalid YAML after a valid document; the sentinel sits inside the broken part |
 | `duplicate` | Two Services that normalize to the same identity |
 | `graph` | Relationship rules: one Service matching a Deployment, a StatefulSet and a standalone Pod; a partial label match and a wrong-namespace match (no edges); a default backend with a port number; a missing backend Service; a resource backend; two references to one Secret merged into one edge; a PVC mount; a CronJob ConfigMap key; a hook Job; an unknown kind; Services with no and with an empty selector |
+| `replicasets` | One Service selecting a ReplicaSet and a ReplicationController, each referencing a Secret, a ConfigMap and a PVC |
 | `path-escape` | `manifestPath` climbs out of the workspace |
 | `missing-manifest` | `manifestPath` names a file that does not exist |

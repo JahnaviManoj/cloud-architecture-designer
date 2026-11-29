@@ -12,7 +12,6 @@ import { test, expect } from "@playwright/test";
 import { openCanvas } from "./harness-client.mjs";
 
 const PANEL_WIDTH = 420;
-const SVC = "k8s/core/Service/namespaced/shop/checkout";
 const DEPLOY = "k8s/apps/Deployment/namespaced/shop/checkout";
 const PROD = "test/fixtures/rendered/prod/contract.json";
 const COPIED = "Copied. Paste it into Copilot chat. Copying does not mean Copilot received it.";

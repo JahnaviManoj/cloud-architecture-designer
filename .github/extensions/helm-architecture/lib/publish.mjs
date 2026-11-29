@@ -16,7 +16,7 @@
 
 import { randomBytes } from "node:crypto";
 import {
-    closeSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeSync,
+    closeSync, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -98,13 +98,16 @@ export async function withPathLock(key, fn) {
  */
 export async function writeAtomic(dir, name, bytes, { beforeCommit, rename = renameSync } = {}) {
     const final = join(dir, name);
-    if (lstatSync(final, { throwIfNoEntry: false })?.isDirectory()) {
+    const old = lstatSync(final, { throwIfNoEntry: false });
+    if (old?.isDirectory()) {
         throw new CodedError("WRITE_FAILED", `${name} exists and is a folder; nothing was written.`);
     }
     const temp = join(dir, `.${name}.${randomBytes(6).toString("hex")}.tmp`);
     let fd;
     try {
         fd = openSync(temp, "wx");
+        // A replaced file keeps its permission bits, so a private (0600) file stays private.
+        if (old?.isFile() && process.platform !== "win32") fchmodSync(fd, old.mode & 0o777);
         let offset = 0;
         while (offset < bytes.length) offset += writeSync(fd, bytes, offset, bytes.length - offset);
         fsyncSync(fd);

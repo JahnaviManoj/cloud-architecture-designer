@@ -49,7 +49,7 @@ import {
     defaultTarget, markdownEmbed, parseTarget, prepareDiagramDir, updateDocsSection, withPathLock, writeAtomic,
 } from "./publish.mjs";
 import { compareGenerator, generatorDiffersDiagnostic, viewFilePath } from "./view-file.mjs";
-import { guardViewFile, readViewFile, viewFileExists, viewFileTarget, writeViewFile } from "./view-store.mjs";
+import { assertImageOwned, guardViewFile, readViewFile, viewFileExists, viewFileTarget, writeViewFile } from "./view-store.mjs";
 
 /** Panel files, read once per process when the first instance starts. */
 const defaultPanelAssets = panelAssetProvider();
@@ -1243,7 +1243,8 @@ export class CanvasInstance {
             // format version, or one that cannot be read refuses the whole publish, before the
             // image (which may be that other diagram's image) is touched.
             try {
-                guardViewFile(this.workspaceRoot, viewTarget, p, this.version);
+                const existingView = guardViewFile(this.workspaceRoot, viewTarget, p, this.version);
+                this.#checkImageOwner(existingView, join(realDir, name), segments.join("/"));
             } catch (err) {
                 const refused = err instanceof CodedError
                     ? new CodedError(err.code, `${err.message} Nothing was published.`, { hint: err.hint })
@@ -1312,20 +1313,32 @@ export class CanvasInstance {
         const { view, revision } = this;
         const generation = this.#requestSeq;
         const target = viewFileTarget(this.workspaceRoot, p);
+        // The default image: a view file saved next to an image of unknown owner would claim it.
+        const image = defaultTarget(p);
         try {
-            const status = await withPathLock(target.key, () => this.#writeViewFile(target, p, view, () => {
-                if (this.revision !== revision || this.#requestSeq !== generation || this.status !== "ready") {
-                    throw new CodedError("STALE_REVISION", `The canvas moved past revision ${revision} while the view was being saved; nothing was written.`, {
-                        hint: "Check the current revision with inspect_graph, then save again.",
-                    });
-                }
-            }));
+            const status = await withPathLock(target.key, () => {
+                this.#checkImageOwner(guardViewFile(this.workspaceRoot, target, p, this.version), join(target.realDir, image.split("/").at(-1)), image);
+                return this.#writeViewFile(target, p, view, () => {
+                    if (this.revision !== revision || this.#requestSeq !== generation || this.status !== "ready") {
+                        throw new CodedError("STALE_REVISION", `The canvas moved past revision ${revision} while the view was being saved; nothing was written.`, {
+                            hint: "Check the current revision with inspect_graph, then save again.",
+                        });
+                    }
+                });
+            });
             this.#viewFileSaved(target.path, "saved", revision, status, view);
             return this.#envelope({ ok: true, viewPath: target.path, viewFileStatus: status });
         } catch (err) {
             this.#viewFileFailed(target.path, "saved", err);
             throw err;
         }
+    }
+
+    /** The image-owner check (view-store.mjs), except for an image this canvas published for the render it shows. */
+    #checkImageOwner(existingView, imageFile, imagePath) {
+        const last = this.lastPublish;
+        if (last?.imagePath === imagePath && last.renderId === this.activeSnapshot.renderId) return;
+        assertImageOwned(existingView, imageFile, imagePath);
     }
 
     /** Versions recorded as the view file's generator; null when unknown. */

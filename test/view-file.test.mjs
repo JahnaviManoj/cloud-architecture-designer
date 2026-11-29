@@ -20,6 +20,7 @@ import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-archite
 import {
     MAX_VIEW_FILE_BYTES, VIEW_FILE_COMMENT, assertReplaceable, compareGenerator, parseViewFile, serializeViewFile, viewFilePath,
 } from "../.github/extensions/helm-architecture/lib/view-file.mjs";
+import { writeAtomic } from "../.github/extensions/helm-architecture/lib/publish.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const VIEWS = join(ROOT, "test", "fixtures", "views");
@@ -904,6 +905,44 @@ test("V1-1: a publish that would replace another pair's image is refused before 
     assert.equal(viewOf(b).problem.code, "VIEW_FILE_OWNER_MISMATCH");
 });
 
+test("an existing image is not replaced when no view file names its owner", async () => {
+    const svg = "docs/diagrams/a-b-c.svg";
+    const view = "docs/diagrams/a-b-c.view.yaml";
+    for (const [label, ownerless] of [["view file missing", null], ["view file without diagram", "schemaVersion: 1\nview: {}\n"]]) {
+        const ws = workspace();
+        const a = await open(ws);
+        await a.call("submit_manifests", { contractPath: pairSubmission(ws, "a", "b-c") });
+        assert.equal((await a.call("publish_diagram", { expectedRevision: 1 })).ok, true, label);
+        if (ownerless) put(ws, view, ownerless);
+        else rmSync(join(ws, view));
+        const before = stamp(ws, svg);
+
+        const b = await open(ws);
+        await b.call("submit_manifests", { contractPath: pairSubmission(ws, "a-b", "c") });
+        const pub = await b.call("publish_diagram", { expectedRevision: 1 });
+        assert.equal(pub.code, "VIEW_FILE_OWNER_MISMATCH", label);
+        assert.match(pub.message, /a-b-c\.svg already exists and no view file names its release and profile.*Nothing was published\.$/, label);
+        const saved = await b.call("save_view", { expectedRevision: 1 });
+        assert.equal(saved.code, "VIEW_FILE_OWNER_MISMATCH", label);
+        assert.deepEqual(stamp(ws, svg), before, `${label}: the image is untouched`);
+        if (ownerless) assert.equal(read(ws, view).toString(), ownerless, `${label}: the view file is untouched`);
+        else assert.ok(!existsSync(join(ws, view)), `${label}: no view file was created`);
+    }
+});
+
+test("an existing image whose view file names this release and profile is replaced by a new canvas", async () => {
+    const ws = workspace();
+    const first = await open(ws);
+    await submit(first, "prod");
+    assert.equal((await first.call("publish_diagram", { expectedRevision: 1 })).ok, true);
+    const second = await open(ws);
+    await submit(second, "prod");
+    await second.call("set_view", { expectedRevision: 1, changes: { direction: "LR" } });
+    const pub = await second.call("publish_diagram", { expectedRevision: 2 });
+    assert.equal(pub.ok, true, pub.message);
+    assert.equal(sha256(read(ws, "docs/diagrams/checkout-prod.svg")), pub.svgSha256);
+});
+
 test("V1-4/V1-5: a protected view file also refuses a custom target and leaves the docs page alone", async () => {
     const docs = "# Architecture\n\n<!-- helm-architecture:checkout-prod:start -->\nold\n<!-- helm-architecture:checkout-prod:end -->\n";
     const ws = workspace({ "docs/architecture.md": docs });
@@ -1025,4 +1064,16 @@ test("V2-6: a view file that changes between the guard and the rename is never o
     h.instance.hooks.beforeViewCommit = undefined;
     assert.equal((await h.call("save_view", { expectedRevision: 2 })).viewFileStatus, "written");
     assert.equal(parseOnDisk(ws, PROD_FILE).view.direction, "LR");
+});
+
+test("a replaced file keeps its POSIX permission bits", { skip: process.platform === "win32" && "needs POSIX permissions" }, async () => {
+    const ws = workspace();
+    const file = join(ws, "a.svg");
+    for (const mode of [0o600, 0o640]) {
+        writeFileSync(file, "old");
+        chmodSync(file, mode);
+        await writeAtomic(ws, "a.svg", Buffer.from("new"));
+        assert.equal(readFileSync(file, "utf8"), "new");
+        assert.equal(statSync(file).mode & 0o777, mode, mode.toString(8));
+    }
 });
