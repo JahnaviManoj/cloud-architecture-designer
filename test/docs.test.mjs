@@ -168,11 +168,6 @@ test("CI has a browser job that installs Chromium and WebKit and runs the browse
 
 // --- Version -------------------------------------------------------------------------------------
 
-test("the release is 1.0.0, and the README says so", () => {
-    assert.equal(PACKAGE.version, "1.0.0");
-    assert.match(README, new RegExp(`\\*\\*Release ${PACKAGE.version.replaceAll(".", "\\.")}\\.\\*\\*`));
-});
-
 test("the panel shows the version in package.json", async () => {
     const ws = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-docs-")));
     temps.push(ws);

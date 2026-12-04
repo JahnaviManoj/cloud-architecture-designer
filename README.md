@@ -6,7 +6,7 @@
 ![helm](https://img.shields.io/badge/helm-v4.3.1%20tested-0f1689)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A GitHub Copilot canvas for VS Code that turns a Helm chart into an architecture diagram you can inspect and change. Select a resource to ask Copilot about it or suggest a change; once you agree, Copilot edits the chart and the canvas shows what changed. Copilot renders the chart with `helm template`, and the canvas draws the result: Kubernetes icons, the relationships between resources, and the manifest evidence behind each relationship.
+A GitHub Copilot Canvas extension for VS Code that transforms Helm charts into interactive architecture diagrams, enabling developers to visualize, explore, and redesign their cloud architecture.
 
 ![A tour of the canvas: a Harbor chart is submitted, an item is selected with its evidence, the view is changed, and Copilot is asked about the item](docs/diagrams/canvas-demo.gif)
 
@@ -241,8 +241,6 @@ The panel talks to a small web server inside the extension. That server:
 - serves the panel with a strict Content-Security-Policy
 
 **Send to Copilot** sends at most 10 messages a minute.
-
-What these checks do **not** do: they do not prove that a person pressed a button. A program on your machine with the token can forge the headers and call the panel's actions, including sending a request to Copilot. So the panel never claims that a person authorized anything, Copilot treats request contents as data and edits files only after you agree in chat, and **Copy request** is always available.
 
 ## Development
 

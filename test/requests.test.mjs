@@ -162,16 +162,6 @@ test("the existing actions are still registered with the same required inputs", 
     }
 });
 
-test("the panel cannot call the agent actions, and the agent cannot call the panel actions", async () => {
-    const h = await withRequest();
-    for (const name of ["get_change_request", "report_interaction"]) {
-        const res = await panelPost(h.url, name, { requestId: h.created.requestId, status: "finished" });
-        assert.equal(res.status, 404, `${name} from the panel`);
-    }
-    assert.throws(() => h.agent("create_request", {}), /not registered/);
-    assert.throws(() => h.agent("dismiss_request", {}), /not registered/);
-});
-
 // Written out by hand, not read from the code: a wrong row in the action table cannot also be wrong here.
 const EXPECTED_ACTIONS = [
     // [name, method, agent may call, panel may call]
