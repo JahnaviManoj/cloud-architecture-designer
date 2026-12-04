@@ -28,7 +28,7 @@ import { existsSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { timingSafeEqual } from "node:crypto";
-import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
+import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
 import { FakeSession } from "../test/fake-session.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -67,7 +67,7 @@ const routes = {
         const dir = resolve(workspace ?? ROOT);
         if (!existsSync(dir) || !statSync(dir).isDirectory()) throw httpError(400, "workspace must be an existing folder");
         const ctx = {
-            sessionId: "harness", extensionId: "helm-architecture", canvasId: "helm-architecture",
+            sessionId: "harness", extensionId: "cloud-architecture-designer", canvasId: "cloud-architecture-designer",
             instanceId: `harness-${next++}`, session: { workingDirectory: dir },
         };
         const { url } = await canvas.options.open(ctx);

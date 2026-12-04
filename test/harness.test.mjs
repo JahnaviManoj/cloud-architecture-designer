@@ -1,4 +1,4 @@
-// Stage 16 tests: the Playwright test harness (scripts/harness.mjs), the
+// The Playwright test harness (scripts/harness.mjs), the
 // test-only stand-in for the Copilot host. It must only answer requests that
 // carry its token and the exact loopback Host, because it can open canvases
 // and call every action on them.

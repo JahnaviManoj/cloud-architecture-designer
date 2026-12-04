@@ -1,4 +1,4 @@
-// Stage 1 tests: contract validation, workspace paths, YAML parsing, Kubernetes projection, limits, panel state and secret hygiene.
+// Contract validation, workspace paths, YAML parsing, Kubernetes projection, limits, panel state and secret hygiene.
 // Run with `npm test`. No Copilot host, Helm or network is required.
 
 import { test, after } from "node:test";
@@ -12,17 +12,17 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { checkRendererAssets } from "../.github/extensions/helm-architecture/lib/renderer.mjs";
-import { parseContract, isRfc3339 } from "../.github/extensions/helm-architecture/lib/contract.mjs";
-import { parseStrictJson } from "../.github/extensions/helm-architecture/lib/strict-json.mjs";
+import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
+import { checkRendererAssets } from "../.github/extensions/cloud-architecture-designer/lib/renderer.mjs";
+import { parseContract, isRfc3339 } from "../.github/extensions/cloud-architecture-designer/lib/contract.mjs";
+import { parseStrictJson } from "../.github/extensions/cloud-architecture-designer/lib/strict-json.mjs";
 import {
     DEFAULT_LIMITS, ParseJobs, fitResponse,
-} from "../.github/extensions/helm-architecture/lib/ingest.mjs";
-import { parseManifest } from "../.github/extensions/helm-architecture/lib/manifests.mjs";
+} from "../.github/extensions/cloud-architecture-designer/lib/ingest.mjs";
+import { parseManifest } from "../.github/extensions/cloud-architecture-designer/lib/manifests.mjs";
 import {
     resourceId, splitApiVersion, isValidLabelKey, BUILTIN_SCOPES,
-} from "../.github/extensions/helm-architecture/lib/kubernetes.mjs";
+} from "../.github/extensions/cloud-architecture-designer/lib/kubernetes.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = "test/fixtures";
@@ -56,7 +56,7 @@ async function openInstance(workspace = ROOT, opts = {}) {
 }
 
 function tempWorkspace() {
-    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-ws-")));
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-ws-")));
     temps.push(dir);
     return dir;
 }
@@ -104,7 +104,7 @@ test("the bundled YAML parser is checked with the renderer assets", () => {
     const check = checkRendererAssets();
     assert.equal(check.ok, true);
     assert.equal(check.yamlVersion, "2.9.1");
-    const empty = mkdtempSync(join(tmpdir(), "helm-arch-noassets-"));
+    const empty = mkdtempSync(join(tmpdir(), "cloud-arch-noassets-"));
     temps.push(empty);
     const missing = checkRendererAssets({ resolveFrom: pathToFileURL(join(empty, "x.mjs")).href });
     assert.equal(missing.code, "RENDERER_ASSETS_MISSING");
@@ -136,15 +136,11 @@ test("staging and prod fixtures ingest through contract paths without a digest",
     assert.equal(stagingSnap.resources.length, 4);
     assert.equal(prodSnap.resources.length, 5);
 
-    // Contracts have three top-level fields; nothing the extension keeps or returns carries a manifest digest.
-    const state = JSON.parse((await get(url + "state.json")).body);
-    assert.equal("manifestSha256" in state.snapshot, false, "panel state");
-    for (const [name, snap, res] of [["staging", stagingSnap, staging], ["prod", prodSnap, prod]]) {
+    // Contracts have three top-level fields.
+    for (const [name, snap] of [["staging", stagingSnap], ["prod", prodSnap]]) {
         const bytes = readFileSync(join(ROOT, FIX, "rendered", name, "manifests.yaml"));
         const contract = JSON.parse(readFileSync(join(ROOT, FIX, "rendered", name, "contract.json"), "utf8"));
         assert.deepEqual(Object.keys(contract), ["schemaVersion", "manifestPath", "provenance"]);
-        assert.equal("manifestSha256" in snap, false, `${name} retained snapshot`);
-        assert.equal("manifestSha256" in res, false, `${name} response`);
         assert.equal(snap.manifestBytes, bytes.length);
         assert.deepEqual(snap.provenance, { ...contract.provenance });
     }
@@ -196,17 +192,17 @@ test("staging declares 1 replica; the broken-selector and missing-Secret variant
     assert.equal(missing.ok, true);
     assert.deepEqual(ids(instance.activeSnapshot), PROD_IDS.filter((id) => !id.includes("/Secret/")));
     const dep = instance.activeSnapshot.resources.find((r) => r.kind === "Deployment");
-    assert.equal(dep.attributes.references[0].name, "checkout", "the dangling reference is kept for stage 2 to report");
+    assert.equal(dep.attributes.references[0].name, "checkout", "the dangling reference is kept for the graph to report");
 });
 
 test("a snapshot survives deletion of its contract and manifest files", async () => {
     const ws = tempWorkspace();
-    const dir = join(ws, ".cache", "helm-architecture", "checkout-prod-001");
+    const dir = join(ws, ".cache", "cloud-architecture-designer", "checkout-prod-001");
     mkdirSync(dir, { recursive: true });
     cpSync(join(ROOT, FIX, "rendered", "prod"), dir, { recursive: true });
     const { instance, url } = await openInstance(ws);
 
-    const res = await instance.ingest({ contractPath: ".cache/helm-architecture/checkout-prod-001/contract.json" });
+    const res = await instance.ingest({ contractPath: ".cache/cloud-architecture-designer/checkout-prod-001/contract.json" });
     assert.equal(res.ok, true, JSON.stringify(res));
     rmSync(join(ws, ".cache"), { recursive: true, force: true });
 
@@ -220,7 +216,7 @@ test("a snapshot survives deletion of its contract and manifest files", async ()
 test("a manifest edited after its contract was written is accepted (no digest check)", async () => {
     // Pins the accepted loss from dropping the digest: valid YAML changed after Helm finished still ingests.
     const ws = tempWorkspace();
-    const dir = join(ws, ".cache", "helm-architecture", "checkout-prod-edited");
+    const dir = join(ws, ".cache", "cloud-architecture-designer", "checkout-prod-edited");
     mkdirSync(dir, { recursive: true });
     cpSync(join(ROOT, FIX, "rendered", "prod"), dir, { recursive: true });
     const original = readFileSync(join(dir, "manifests.yaml"));
@@ -228,40 +224,10 @@ test("a manifest edited after its contract was written is accepted (no digest ch
     writeFileSync(join(dir, "manifests.yaml"), edited);
     const { instance } = await openInstance(ws);
 
-    const res = await instance.ingest({ contractPath: ".cache/helm-architecture/checkout-prod-edited/contract.json" });
+    const res = await instance.ingest({ contractPath: ".cache/cloud-architecture-designer/checkout-prod-edited/contract.json" });
     assert.equal(res.ok, true, JSON.stringify(res));
     assert.deepEqual(ids(instance.activeSnapshot), PROD_IDS);
     assert.equal(instance.activeSnapshot.manifestBytes, edited.length, "the edited bytes were read");
-});
-
-test("K3-2/K3-5: a v2-era contract with manifestSha256 is accepted; the digest is never checked or kept", async () => {
-    const ws = tempWorkspace();
-    const bytes = readFileSync(join(ROOT, FIX, "rendered/prod/manifests.yaml"));
-    // A well-formed digest that does not match the manifest: it is not compared.
-    const digest = "0123456789abcdef".repeat(4);
-    writeSubmission(ws, "old", bytes, { contract: { manifestSha256: digest } });
-    writeSubmission(ws, "new", bytes);
-    const { instance, url } = await openInstance(ws);
-
-    const res = await instance.ingest({ contractPath: "old/contract.json" });
-    assert.equal(res.ok, true, JSON.stringify(res));
-    assert.deepEqual([res.counts.nodes, res.counts.edges], [5, 3]);
-    assert.deepEqual(res.diagnostics.map((d) => `${d.code}@${d.pointer}:${d.severity}`), ["CONTRACT_FIELD_IGNORED@/manifestSha256:info"]);
-    assert.equal(res.diagnosticCount, 1);
-    assert.deepEqual(ids(instance.activeSnapshot), PROD_IDS);
-
-    const state = (await get(url + "state.json")).body;
-    for (const [label, value] of [["response", res], ["snapshot", instance.activeSnapshot], ["state", JSON.parse(state)]]) {
-        assert.ok(!JSON.stringify(value).includes(digest), `${label} does not carry the digest`);
-        assert.equal("manifestSha256" in value, false, `${label} has no manifestSha256 key`);
-    }
-    assert.equal("manifestSha256" in JSON.parse(state).snapshot, false);
-
-    // K3-5: a contract without it gives no new diagnostic.
-    const plain = await instance.ingest({ contractPath: "new/contract.json" });
-    assert.equal(plain.ok, true);
-    assert.deepEqual(plain.diagnostics, []);
-    assert.equal(plain.diagnosticCount, 0);
 });
 
 test("edge-case kinds: Lists, empty documents, scopes, CRDs, hooks, CronJob nesting and references", async () => {
@@ -300,7 +266,7 @@ test("edge-case kinds: Lists, empty documents, scopes, CRDs, hooks, CronJob nest
     assert.ok(cron.attributes.references.every((r) => r.pointer.startsWith("/spec/jobTemplate/spec/template/spec/")));
     assert.deepEqual(find("Pod/namespaced/jobs/debug").attributes.podTemplate.labels, { app: "nightly" });
 
-    // Ingestion diagnostics only; stage 2 adds MISSING_TARGET for the CronJob's five unrendered references.
+    // Ingestion diagnostics only; the graph adds MISSING_TARGET for the CronJob's five unrendered references.
     assert.equal(snap.diagnostics.filter((d) => d.code === "MISSING_TARGET").length, 5);
     const codes = snap.diagnostics.filter((d) => d.code !== "MISSING_TARGET").map((d) => `${d.code}@${d.document}`);
     assert.deepEqual(codes, [
@@ -394,7 +360,7 @@ test("at most 10 snapshots are retained; the active one is never evicted", async
     assert.equal(instance.activeRenderId, renderIds.at(-1));
 });
 
-test("F4-1/F4-2: a named pipe or a folder is refused at once, without waiting for a writer", { skip: process.platform === "win32" && "named pipes (FIFOs) do not exist on Windows" }, async () => {
+test("a named pipe or a folder is refused at once, without waiting for a writer", { skip: process.platform === "win32" && "named pipes (FIFOs) do not exist on Windows" }, async () => {
     const ws = tempWorkspace();
     const mkfifo = (rel) => {
         const r = spawnSync("mkfifo", [join(ws, rel)]);
@@ -442,13 +408,6 @@ test("contract validation rejects unknown, missing and malformed fields with poi
         [{ ...base, provenance: provenance({ cmd: "rm -rf /" }) }, "/provenance/cmd", "CONTRACT_UNKNOWN_FIELD"],
         [{ ...base, schemaVersion: 2 }, "/schemaVersion", "CONTRACT_SCHEMA_UNSUPPORTED"],
         [{ ...base, schemaVersion: "1" }, "/schemaVersion", "CONTRACT_SCHEMA_UNSUPPORTED"],
-        // K3-3: a retired manifestSha256 that is not in its v2 form is invalid, not ignored.
-        [{ ...base, manifestSha256: "A".repeat(64) }, "/manifestSha256", "CONTRACT_FIELD_INVALID"],
-        [{ ...base, manifestSha256: "a".repeat(63) }, "/manifestSha256", "CONTRACT_FIELD_INVALID"],
-        [{ ...base, manifestSha256: 42 }, "/manifestSha256", "CONTRACT_FIELD_INVALID"],
-        [{ ...base, manifestSha256: null }, "/manifestSha256", "CONTRACT_FIELD_INVALID"],
-        // K3-4: the schema version is still checked, with or without a digest.
-        [{ ...base, schemaVersion: 2, manifestSha256: "a".repeat(64) }, "/schemaVersion", "CONTRACT_SCHEMA_UNSUPPORTED"],
         [(({ manifestPath, ...rest }) => rest)(base), "/manifestPath", "CONTRACT_MISSING_FIELD"],
         [{ ...base, provenance: provenance({ release: "Checkout" }) }, "/provenance/release", "CONTRACT_FIELD_INVALID"],
         [{ ...base, provenance: provenance({ profile: "prod_eu" }) }, "/provenance/profile", "CONTRACT_FIELD_INVALID"],
@@ -470,12 +429,6 @@ test("contract validation rejects unknown, missing and malformed fields with poi
             return true;
         });
     }
-    // K3-1: a well-formed retired manifestSha256 is accepted, dropped from the contract and noted once.
-    const legacy = parse({ ...base, manifestSha256: "a".repeat(64) });
-    assert.equal("manifestSha256" in legacy, false);
-    assert.deepEqual(legacy.notices.map((d) => `${d.code}@${d.pointer}:${d.severity}`), ["CONTRACT_FIELD_IGNORED@/manifestSha256:info"]);
-    assert.deepEqual(parse(base).notices, [], "a contract without it has no notice");
-
     const { generatedAt, ...noTime } = provenance();
     assert.throws(() => parse({ ...base, provenance: noTime }), (e) => e.diagnostics[0].pointer === "/provenance/generatedAt");
     // Optional fields may be absent and normalize to null.

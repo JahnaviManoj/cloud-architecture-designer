@@ -8,7 +8,7 @@
 
 import { Worker } from "node:worker_threads";
 
-export const ASSETS_HINT = "Run `npm ci` in .github/extensions/helm-architecture, then reload extensions.";
+export const ASSETS_HINT = "Run `npm ci` in .github/extensions/cloud-architecture-designer, then reload extensions.";
 
 /** An error with a stable, machine-readable code and an optional safe diagnostic list. */
 export class CodedError extends Error {

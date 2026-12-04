@@ -173,9 +173,9 @@ export function validateReportInput(input) {
 const ROLE_VALUES = ["baseline", "working_tree"];
 
 /**
- * submit_manifests' optional association: { requestId, role } next to contractPath (ACT-5).
+ * submit_manifests' optional association: { requestId, role } next to contractPath.
  * Both or neither. Returns { input, association }: `input` without the two fields, so the
- * submission itself is validated exactly as before (COMPAT-4), and association or null.
+ * submission itself is validated exactly as before, and association or null.
  */
 export function validateAssociationInput(input) {
     if (!input || typeof input !== "object" || Array.isArray(input)) return { input, association: null };

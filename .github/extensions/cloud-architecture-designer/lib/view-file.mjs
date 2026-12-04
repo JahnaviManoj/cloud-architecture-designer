@@ -1,8 +1,8 @@
 // Saved view files: docs/diagrams/<release>-<profile>.view.yaml.
 //
-// The format (Helm-Canvas-Specification-v3.md, "Change 3"):
+// The format:
 //
-//   # Helm Architecture saved view. ...
+//   # Cloud Architecture Designer saved view. ...
 //   schemaVersion: 1
 //   diagram:            release and profile that own the file (optional when reading)
 //     release: checkout
@@ -13,7 +13,7 @@
 //     hiddenKinds:
 //       - ConfigMap
 //   generator:          optional; recorded for people, never applied
-//     extension: "1.1.0"
+//     extension: "1.0.0"
 //
 // This module only parses, validates and serializes bytes. Reading and writing
 // the file, and choosing when to do so, is the canvas instance's job.
@@ -31,7 +31,7 @@ import { DEFAULT_VIEW, VIEW_LIMITS, normalizeView } from "./view.mjs";
 export const VIEW_FILE_SCHEMA_VERSION = 1;
 export const MAX_VIEW_FILE_BYTES = 16 * 1024;
 export const VIEW_FILE_COMMENT =
-    "# Helm Architecture saved view. Applied when this release and profile is submitted; written by publish_diagram and save_view.";
+    "# Cloud Architecture Designer saved view. Applied when this release and profile is submitted; written by publish_diagram and save_view.";
 
 const NAME = /^[a-z][a-z0-9-]{0,39}$/;
 const KIND = /^[A-Za-z][A-Za-z0-9]{0,62}$/;
@@ -216,7 +216,7 @@ export function parseViewFile(bytes, { path, extensionVersion = null, owner } = 
             for (const [key, entry] of nested.generator) {
                 const value = entry.value;
                 if (isScalar(value) && typeof value.value === "string" && GENERATOR_VALUE.test(value.value)) generator[key] = value.value;
-                else bad(`/generator/${key}`, `generator.${key} must be a quoted version such as "1.1.0" (letters, digits and . _ + -).`, value);
+                else bad(`/generator/${key}`, `generator.${key} must be a quoted version such as "1.0.0" (letters, digits and . _ + -).`, value);
             }
         }
     }

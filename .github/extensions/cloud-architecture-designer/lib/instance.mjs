@@ -3,7 +3,7 @@
 // Agent actions and panel requests call the same handlers through
 // handleAction(), so both get identical validation, state rules and responses.
 //
-// State rules (Helm-Canvas-Specification-v2.md, "State rules"):
+// State rules:
 //   - an instance opens idle at revision 0 with no render ID
 //   - a successful submission gets a new render ID and the next revision
 //   - a view change keeps the render ID and takes the next revision; an identical view is a no-op
@@ -11,7 +11,7 @@
 //   - view changes are serialized and need a ready state and the current revision, checked again at commit
 //   - after a failure the last good image stays, labelled with its own revision, and stays inspectable
 //
-// Saved view files (Helm-Canvas-Specification-v3.md, "Change 3"):
+// Saved view files:
 //   - read only inside submit_manifests, when the submitted release and profile is not the one shown;
 //     an invalid file fails the submission
 //   - written only by publish_diagram (after the image, under one pair lock) and save_view
@@ -99,7 +99,7 @@ export function refreshPrompt(p) {
     if (p.chart) parts.push(` at ${safeText(p.chart, 200)}`);
     parts.push(` for the ${p.profile} profile in namespace ${p.namespace}`);
     if (p.values?.length) parts.push(` with the values files ${p.values.map((v) => safeText(v, 200)).join(", ")} (in that order)`);
-    parts.push(", write a fresh submission under .cache/helm-architecture/, and submit it to the Helm Architecture canvas.");
+    parts.push(", write a fresh submission under .cache/cloud-architecture-designer/, and submit it to the Cloud Architecture Designer canvas.");
     return parts.join("");
 }
 
@@ -224,7 +224,7 @@ export class CanvasInstance {
     snapshot() {
         const active = this.activeSnapshot;
         return {
-            canvas: "helm-architecture",
+            canvas: "cloud-architecture-designer",
             version: this.version,
             status: this.status,
             revision: this.revision,
@@ -322,7 +322,7 @@ export class CanvasInstance {
 
     #diagnosticsReport(snapshot) {
         return this.#report(`diagnostics-${snapshot.renderId}.json`, {
-            kind: "helm-architecture diagnostics",
+            kind: "cloud-architecture-designer diagnostics",
             renderId: snapshot.renderId,
             release: snapshot.provenance.release,
             profile: snapshot.provenance.profile,
@@ -399,11 +399,11 @@ export class CanvasInstance {
         if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
         if (!this.rendererCheck.ok) return this.#fail(this.rendererCheck.code, this.rendererCheck.message, this.rendererCheck.hint);
 
-        // Without requestId and role, the input goes on exactly as before (COMPAT-4).
+        // Without requestId and role, the input goes on exactly as before.
         const { input: plain, association } = validateAssociationInput(input);
         let prepared = null;
         if (association) {
-            // ACT-5: checked before anything starts, so a rejection changes nothing.
+            // Checked before anything starts, so a rejection changes nothing.
             const request = this.#associatedRequest(association.requestId);
             try {
                 prepared = readSubmissionContract({ workspaceRoot: this.workspaceRoot, input: plain, limits: this.limits });
@@ -439,7 +439,7 @@ export class CanvasInstance {
 
     /**
      * A submission that becomes the active render: an unassociated one, or a working tree.
-     * Unchanged from before stage 20, except that a working tree fills its request's slot.
+     * A working tree also fills its request's slot.
      */
     async #ingestShown(input, prepared, association) {
         const seq = ++this.#requestSeq;
@@ -540,7 +540,7 @@ export class CanvasInstance {
             this.errorDetailsPath = null;
             const report = () => {
                 const r = this.#report(`failure-${seq}.json`, {
-                    kind: "helm-architecture failed submission", code, message,
+                    kind: "cloud-architecture-designer failed submission", code, message,
                     diagnosticCount: all.length,
                     diagnosticsRetained: this.errorDiagnostics.length,
                     diagnosticsRetainedTruncated: all.length > this.errorDiagnostics.length,
@@ -569,10 +569,10 @@ export class CanvasInstance {
         return out;
     }
 
-    // --- The before/after workflow (stage 20) ---------------------------------------------
+    // --- The before/after workflow ---------------------------------------------------------
 
     /**
-     * An associated baseline: parsed and retained, but not shown (ACT-6). The diagram,
+     * An associated baseline: parsed and retained, but not shown. The diagram,
      * revision, status, selection and view stay as they were, so no layout runs either.
      */
     async #ingestBaseline(input, prepared, association) {
@@ -595,7 +595,7 @@ export class CanvasInstance {
                 err?.hint, all.slice(0, MAX_RETAINED_DIAGNOSTICS), all.length));
         }
         if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
-        // The request may have been dismissed, or moved to a new commit (D8), while the baseline was parsed.
+        // The request may have been dismissed, or moved to a new commit, while the baseline was parsed.
         const request = this.#associatedRequest(association.requestId);
         checkAssociation({ ...association, pair: request.pair, lifecycle: request.lifecycle }, snapshot.provenance);
         const life = request.lifecycle;
@@ -606,7 +606,7 @@ export class CanvasInstance {
             receivedAt: snapshot.receivedAt,
             sourceRevision: revision ? safeText(revision, 128) : null,
             shortRevision: revision ? safeText(revision, 128).slice(0, 12) : null,
-            // Without a captured commit the baseline is one Copilot chose, never "the last commit" (LIFE-1).
+            // Without a captured commit the baseline is one Copilot chose, never "the last commit".
             chosen: life.baseline.status !== "captured",
         };
         life.baselineNeeded = null;
@@ -621,7 +621,7 @@ export class CanvasInstance {
         return this.#fitWithReport(response, () => this.#diagnosticsReport(snapshot), snapshot.diagnosticTotal);
     }
 
-    /** A working tree for an open request: fills its slot, clears its stale marker and compares (LIFE-4). */
+    /** A working tree for an open request: fills its slot, clears its stale marker and compares. */
     #fillWorkingTree(requestId, snapshot) {
         let request;
         try {
@@ -637,7 +637,7 @@ export class CanvasInstance {
         return { requestId, role: "working_tree", shown: true, applied: true, stale: false, comparison: this.#comparisonSummary(life) };
     }
 
-    /** Compares a request's baseline and working tree when both are retained (LIFE-5); otherwise clears the comparison. */
+    /** Compares a request's baseline and working tree when both are retained; otherwise clears the comparison. */
     #compareRequest(life) {
         life.comparison = null;
         const { baseline, workingTree } = life.slots;
@@ -663,7 +663,7 @@ export class CanvasInstance {
     }
 
     /**
-     * LIFE-1: after a submission, reads HEAD again (at most every 5 s) and marks
+     * After a submission, reads HEAD again (at most every 5 s) and marks
      * requests whose captured commit is no longer HEAD. Never switches the baseline.
      */
     async #checkHead() {
@@ -705,7 +705,7 @@ export class CanvasInstance {
     }
 
     /**
-     * Panel-only use_new_baseline: { requestId }. D8: the user chose the commit HEAD points to now.
+     * Panel-only use_new_baseline: { requestId }. The user chose the commit HEAD points to now.
      * Records it, empties the baseline slot and drops the comparison built on the old one.
      */
     async useNewBaseline(input) {
@@ -732,8 +732,8 @@ export class CanvasInstance {
 
     /**
      * Panel-only show_render: { renderId, elementId? }. Makes a retained render active again with the
-     * next revision (LIFE-2) and selects elementId. The current view stays; the saved view file is
-     * not applied (D9). Serialized with view changes.
+     * next revision and selects elementId. The current view stays; the saved view file is
+     * not applied. Serialized with view changes.
      */
     async showRender(input) {
         if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
@@ -789,7 +789,7 @@ export class CanvasInstance {
         this.errorDiagnostics = [];
         this.errorDiagnosticTotal = 0;
         this.errorDetailsPath = null;
-        // D9: the session's view stays. The saved file of another release and profile is reported, not applied.
+        // The session's view stays. The saved file of another release and profile is reported, not applied.
         if (!samePair) this.#viewFile = { ...noViewFile(viewFilePath(p), "session"), exists: viewFileExists(this.workspaceRoot, p) };
         else this.#viewFile.source = "session";
         if (elementId !== undefined) this.selection = { id: elementId };
@@ -892,7 +892,7 @@ export class CanvasInstance {
         }
         return this.#fitDetail(full, (detail, diagnostics) => this.#envelope({ ok: true, selected: id, detail, ...diagnostics }), () => ({
             name: `inspect-${snapshot.renderId}-r${this.revision}-${sha256(id).slice(0, 12)}.json`,
-            data: { kind: "helm-architecture inspection", renderId: snapshot.renderId, revision: this.revision, detail: full },
+            data: { kind: "cloud-architecture-designer inspection", renderId: snapshot.renderId, revision: this.revision, detail: full },
         }));
     }
 
@@ -969,7 +969,7 @@ export class CanvasInstance {
     /**
      * Panel-only create_request: { intent, text, renderId, elementId }.
      * Freezes the target and returns the request ID and the exact chat text.
-     * A change or refresh request also captures the last commit (LIFE-1) and marks
+     * A change or refresh request also captures the last commit and marks
      * the diagram potentially stale: the panel creates it only to copy or send it.
      */
     async createRequest(input) {
@@ -993,7 +993,7 @@ export class CanvasInstance {
         });
     }
 
-    /** Panel-only dismiss_request: { requestId }. Does not stop Copilot (LIFE-4). */
+    /** Panel-only dismiss_request: { requestId }. Does not stop Copilot. */
     dismissRequest(input) {
         if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
         const requestId = validateRequestIdInput(input);
@@ -1004,7 +1004,7 @@ export class CanvasInstance {
 
     /**
      * get_change_request: { requestId }. Read-only: the frozen target's sanitized
-     * detail and evidence from its own render, under 16 KiB (ASK-6).
+     * detail and evidence from its own render, under 16 KiB.
      */
     getChangeRequest(input) {
         if (this.#disposed) return this.#fail("CANCELLED", "The canvas instance was closed.");
@@ -1027,7 +1027,7 @@ export class CanvasInstance {
             ...diagnostics,
         }), () => ({
             name: `request-${requestId}-${renderId}.json`,
-            data: { kind: "helm-architecture request target", requestId, renderId, detail: full },
+            data: { kind: "cloud-architecture-designer request target", requestId, renderId, detail: full },
         }));
     }
 
@@ -1170,7 +1170,7 @@ export class CanvasInstance {
 
         let details = {};
         const report = () => this.#report(`compare-${baseRenderId}-${targetRenderId}.json`, {
-            kind: "helm-architecture comparison", ...this.comparison,
+            kind: "cloud-architecture-designer comparison", ...this.comparison,
         });
         if (changes.length > MAX_INLINE_CHANGES) details = report();
         const build = (count) => this.#envelope({

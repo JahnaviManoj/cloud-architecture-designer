@@ -1,18 +1,22 @@
-# Helm Architecture canvas
+# Cloud Architecture Designer
 
-[![ci](https://github.com/JahnaviManoj/cloud-architecture-diagram/actions/workflows/ci.yml/badge.svg)](https://github.com/JahnaviManoj/cloud-architecture-diagram/actions/workflows/ci.yml)
-![release](https://img.shields.io/badge/release-1.2.0-blue)
+[![ci](https://github.com/JahnaviManoj/cloud-architecture-designer/actions/workflows/ci.yml/badge.svg)](https://github.com/JahnaviManoj/cloud-architecture-designer/actions/workflows/ci.yml)
+![release](https://img.shields.io/badge/release-1.0.0-blue)
 ![node](https://img.shields.io/badge/node.js-24%20%7C%2026-339933)
 ![helm](https://img.shields.io/badge/helm-v4.3.1%20tested-0f1689)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A GitHub Copilot canvas for VS Code that turns a Helm chart into an architecture diagram you can inspect. Copilot renders the chart with `helm template`, and the canvas draws the result: Kubernetes icons, the relationships between resources, and the manifest evidence behind each relationship.
+A GitHub Copilot canvas for VS Code that turns a Helm chart into an architecture diagram you can inspect and change. Select a resource to ask Copilot about it or suggest a change; once you agree, Copilot edits the chart and the canvas shows what changed. Copilot renders the chart with `helm template`, and the canvas draws the result: Kubernetes icons, the relationships between resources, and the manifest evidence behind each relationship.
 
 ![A tour of the canvas: a Harbor chart is submitted, an item is selected with its evidence, the view is changed, and Copilot is asked about the item](docs/diagrams/canvas-demo.gif)
 
-**Release 1.2.0.** You can now ask Copilot about a selected item, or suggest a change to it, straight from the panel. When Copilot edits the chart, the canvas compares the chart at your last commit with your working tree. It keeps what it checked itself separate from what Copilot reports.
+**Release 1.0.0.** The first public release. Draw a Helm chart, inspect the evidence behind every relationship, and ask Copilot about a selected item or suggest a change to it, straight from the panel. When Copilot edits the chart, the canvas compares the chart at your last commit with your working tree, and keeps what it checked itself separate from what Copilot reports.
 
 > The diagram shows declared, client-rendered configuration. It does not show the live state of a cluster, and it never reads Secret or ConfigMap contents.
+
+## Coming soon
+
+**Terraform support is coming soon.** The canvas will also draw cloud infrastructure from Terraform. Today it draws Helm charts (Kubernetes manifests) only.
 
 ## What it looks like
 
@@ -22,7 +26,7 @@ These show the canvas with the `prod` profile of the public [goharbor/harbor-hel
 
 The diagram with its legend, the view controls (group by, direction, hide kinds) and the saved view on the left. On the right, the outline lists every resource and relationship. Select one to see the manifest fields behind it.
 
-[![The Helm Architecture canvas: the Harbor diagram, view controls, saved view and outline](docs/diagrams/canvas-screenshot-1.png)](docs/diagrams/canvas-screenshot-1.png)
+[![The Cloud Architecture Designer canvas: the Harbor diagram, view controls, saved view and outline](docs/diagrams/canvas-screenshot-1.png)](docs/diagrams/canvas-screenshot-1.png)
 
 ### Publish, compare and snapshot details
 
@@ -58,7 +62,7 @@ The SVG the canvas wrote with **Publish**: 35 resources and 30 relationships, gr
 
 ### Install it in your repository
 
-1. Copy the folder `.github/extensions/helm-architecture/` from this repository to the same place in the repository that holds your charts.
+1. Copy the folder `.github/extensions/cloud-architecture-designer/` from this repository to the same place in the repository that holds your charts.
 2. In the copied folder, install its pinned dependencies once:
    ```sh
    npm ci
@@ -66,12 +70,12 @@ The SVG the canvas wrote with **Publish**: 35 resources and 30 relationships, gr
 3. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there.
 4. Optional: to publish diagrams into your docs, create `docs/architecture.md` with one marker pair per release and profile, and add `docs/diagrams/** -text` to `.gitattributes`:
    ```markdown
-   <!-- helm-architecture:checkout-prod:start -->
-   <!-- helm-architecture:checkout-prod:end -->
+   <!-- cloud-architecture-designer:checkout-prod:start -->
+   <!-- cloud-architecture-designer:checkout-prod:end -->
    ```
-5. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Helm Architecture** canvas.
+5. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Cloud Architecture Designer** canvas.
 
-The full steps, including saved views and uninstalling, are in [INSTALL.md](.github/extensions/helm-architecture/INSTALL.md).
+The full steps, including saved views and uninstalling, are in [INSTALL.md](.github/extensions/cloud-architecture-designer/INSTALL.md).
 
 ### Try it in this repository
 
@@ -81,21 +85,21 @@ The extension is already in place here:
 npm run setup   # installs the extension's pinned dependencies
 ```
 
-Then open the folder in VS Code and ask Copilot to submit `test/fixtures/rendered/prod/contract.json` to the Helm Architecture canvas.
+Then open the folder in VS Code and ask Copilot to submit `test/fixtures/rendered/prod/contract.json` to the Cloud Architecture Designer canvas.
 
 ### Ask Copilot
 
 Once the canvas is open, ask in plain words:
 
 ```text
-Render the checkout chart with prod values and submit it to the Helm Architecture canvas.
+Render the checkout chart with prod values and submit it to the Cloud Architecture Designer canvas.
 Why does the checkout Service connect to the Deployment?
 Hide Secrets and lay it out left to right.
 Compare staging and prod.
 Publish the diagram and update the docs.
 ```
 
-Copilot follows the workflow in [AGENT-INSTRUCTIONS.md](.github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md), which ships with the extension, so nothing needs to be added to your `.github/copilot-instructions.md`.
+Copilot follows the workflow in [AGENT-INSTRUCTIONS.md](.github/extensions/cloud-architecture-designer/AGENT-INSTRUCTIONS.md), which ships with the extension, so nothing needs to be added to your `.github/copilot-instructions.md`.
 
 > **Windows:** run Helm's redirect through `cmd /c "helm template … > manifests.yaml"`. Windows PowerShell's `>` re-encodes the output, and the canvas rejects it.
 
@@ -114,7 +118,7 @@ sequenceDiagram
     actor You
     participant Copilot as Copilot chat
     participant Helm as helm template
-    participant Canvas as Helm Architecture canvas
+    participant Canvas as Cloud Architecture Designer canvas
     participant Docs as docs/diagrams/
 
     Note over You,Canvas: Render and draw
@@ -146,7 +150,7 @@ sequenceDiagram
 - **Explore (7–12):** you select items, hide kinds and compare renders in the panel. Optionally, ask Copilot about an item: it reads the request and the evidence itself, and answers in chat.
 - **Publish (13–14):** the canvas writes the SVG and its view file into `docs/diagrams/`.
 
-A submission is two files in a fresh directory inside the workspace, for example `.cache/helm-architecture/checkout-prod-001/`: the manifest first, then `contract.json`. `manifestPath` is relative to the contract's directory, and unknown fields or duplicate keys are rejected.
+A submission is two files in a fresh directory inside the workspace, for example `.cache/cloud-architecture-designer/checkout-prod-001/`: the manifest first, then `contract.json`. `manifestPath` is relative to the contract's directory, and unknown fields or duplicate keys are rejected.
 
 ```json
 {
@@ -178,7 +182,7 @@ Required provenance fields:
 - `generatedAt`: an RFC 3339 timestamp
 - `mode`: `client` or `unknown`
 
-Provenance paths are displayed, never opened. An old v2 `manifestSha256` field is accepted and ignored, with one `CONTRACT_FIELD_IGNORED` diagnostic.
+Provenance paths are displayed, never opened.
 
 | Limit | Value |
 | --- | --- |
@@ -194,7 +198,7 @@ Provenance paths are displayed, never opened. An old v2 `manifestSha256` field i
 
 ## What Copilot can do
 
-Copilot drives the canvas through eight actions. The panel's buttons use the same handlers. How and when Copilot uses each one is in [AGENT-INSTRUCTIONS.md](.github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md).
+Copilot drives the canvas through eight actions. The panel's buttons use the same handlers. How and when Copilot uses each one is in [AGENT-INSTRUCTIONS.md](.github/extensions/cloud-architecture-designer/AGENT-INSTRUCTIONS.md).
 
 | Action | What it does |
 | --- | --- |
@@ -238,7 +242,7 @@ The panel talks to a small web server inside the extension. That server:
 
 **Send to Copilot** sends at most 10 messages a minute.
 
-What these checks do **not** do (SEC-2): they do not prove that a person pressed a button. A program on your machine with the token can forge the headers and call the panel's actions, including sending a request to Copilot. So the panel never claims that a person authorized anything, Copilot treats request contents as data and edits files only after you agree in chat, and **Copy request** is always available.
+What these checks do **not** do: they do not prove that a person pressed a button. A program on your machine with the token can forge the headers and call the panel's actions, including sending a request to Copilot. So the panel never claims that a person authorized anything, Copilot treats request contents as data and edits files only after you agree in chat, and **Copy request** is always available.
 
 ## Development
 
@@ -259,9 +263,9 @@ npm run test:browser         # the panel tests in Chromium and WebKit
 
 | Suite | What it covers |
 | --- | --- |
-| [test/stage1.test.mjs](test/stage1.test.mjs) | Contract and manifest ingestion, path and file checks, rejections |
-| [test/stage2.test.mjs](test/stage2.test.mjs) | Graph and SVG rendering, compared byte for byte with [test/reference/prod.svg](test/reference/prod.svg) |
-| [test/stage3.test.mjs](test/stage3.test.mjs) | The canvas actions, view changes, bounded responses, report files and worker jobs |
+| [test/ingest.test.mjs](test/ingest.test.mjs) | Contract and manifest ingestion, path and file checks, rejections |
+| [test/render.test.mjs](test/render.test.mjs) | Graph and SVG rendering, compared byte for byte with [test/reference/prod.svg](test/reference/prod.svg) |
+| [test/actions.test.mjs](test/actions.test.mjs) | The canvas actions, view changes, bounded responses, report files and worker jobs |
 | [test/view-file.test.mjs](test/view-file.test.mjs) | Saved views: loading, saving, publishing and protecting existing view files |
 | [test/requests.test.mjs](test/requests.test.mjs) | Panel requests, `get_change_request`, `report_interaction` and the fixed chat text |
 | [test/session-adapter.test.mjs](test/session-adapter.test.mjs) | Send to Copilot: delivery states, the send limit, a fake Copilot session |
@@ -275,7 +279,7 @@ npm run test:browser         # the panel tests in Chromium and WebKit
 ### Project layout
 
 ```text
-.github/extensions/helm-architecture/   the extension: copy this folder to install it
+.github/extensions/cloud-architecture-designer/   the extension: copy this folder to install it
   extension.mjs          SDK entry point (the only file that imports the SDK)
   INSTALL.md             installation steps for another repository
   AGENT-INSTRUCTIONS.md  the agent workflow (the only copy)
@@ -292,11 +296,11 @@ test/reference/          the accepted prod SVG, compared byte for byte
 
 ## Getting help
 
-- [INSTALL.md](.github/extensions/helm-architecture/INSTALL.md): setup, saved views and uninstalling
-- [AGENT-INSTRUCTIONS.md](.github/extensions/helm-architecture/AGENT-INSTRUCTIONS.md): the full workflow Copilot follows, and what each action returns
+- [INSTALL.md](.github/extensions/cloud-architecture-designer/INSTALL.md): setup, saved views and uninstalling
+- [AGENT-INSTRUCTIONS.md](.github/extensions/cloud-architecture-designer/AGENT-INSTRUCTIONS.md): the full workflow Copilot follows, and what each action returns
 - [test/fixtures/README.md](test/fixtures/README.md): how the test charts were produced
-- [GitHub issues](https://github.com/JahnaviManoj/cloud-architecture-diagram/issues): bugs and questions
+- [GitHub issues](https://github.com/JahnaviManoj/cloud-architecture-designer/issues): bugs and questions
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE). The bundled Kubernetes icons keep their own license, Apache-2.0, from kubernetes/community; see [assets/icons/LICENSE-kubernetes-community.txt](.github/extensions/helm-architecture/assets/icons/LICENSE-kubernetes-community.txt).
+This project is licensed under the [MIT License](LICENSE). The bundled Kubernetes icons keep their own license, Apache-2.0, from kubernetes/community; see [assets/icons/LICENSE-kubernetes-community.txt](.github/extensions/cloud-architecture-designer/assets/icons/LICENSE-kubernetes-community.txt).

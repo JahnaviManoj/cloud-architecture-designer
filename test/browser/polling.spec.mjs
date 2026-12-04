@@ -1,4 +1,4 @@
-// Stage 23: the panel never draws an older state over a newer one.
+// The panel never draws an older state over a newer one.
 //   - a state.json answer that arrives late (after a newer one was drawn) is not drawn
 //   - it does not bring back an earlier selection or request status either
 //   - after a failed request the panel still redraws the same state once

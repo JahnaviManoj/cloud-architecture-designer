@@ -4,10 +4,6 @@
 // It names the manifest (relative to the contract's directory) and
 // producer-supplied provenance. Provenance is stored and displayed only: its
 // paths are never opened or executed.
-//
-// Retired fields: contracts written to an earlier specification may still carry
-// them. A well-formed retired field is accepted and ignored, never checked,
-// stored or returned, and the result carries one informational notice for it.
 
 import { CodedError } from "./worker-jobs.mjs";
 import { diagnostic, isPrintable } from "./diagnostics.mjs";
@@ -20,14 +16,6 @@ export const NAMESPACE = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
 const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?([Zz]|([+-])(\d{2}):(\d{2}))$/;
 
 const TOP_LEVEL = ["schemaVersion", "manifestPath", "provenance"];
-/**
- * Retired top-level fields -> the form they had. manifestSha256 was required by
- * Helm-Canvas-Specification-v2.md (64 lowercase hexadecimal characters) and is no
- * longer used: the manifest is not hashed or compared.
- */
-const RETIRED = {
-    manifestSha256: { pattern: /^[0-9a-f]{64}$/, form: "64 lowercase hexadecimal characters" },
-};
 const PROVENANCE_REQUIRED = ["producer", "release", "profile", "namespace", "generatedAt", "mode"];
 const PROVENANCE_OPTIONAL = ["producerVersion", "chart", "values", "sourceRevision"];
 const MAX_VALUES_FILES = 64;
@@ -51,32 +39,20 @@ function boundedString(v, max) {
 }
 
 /**
- * Validates a parsed contract value. Returns { contract, problems, notices } where
- * problems are diagnostics with a JSON Pointer into the contract, and notices are
- * informational diagnostics (an ignored retired field).
+ * Validates a parsed contract value. Returns { contract, problems } where
+ * problems are diagnostics with a JSON Pointer into the contract.
  */
 export function validateContract(value) {
     const problems = [];
-    const notices = [];
     const problem = (pointer, message, code = "CONTRACT_FIELD_INVALID") =>
         problems.push(diagnostic({ code, severity: "error", message, pointer }));
 
     if (!isPlainObject(value)) {
         problem("", "The contract must be a JSON object.");
-        return { contract: null, problems, notices };
+        return { contract: null, problems };
     }
     for (const key of Object.keys(value)) {
-        if (Object.hasOwn(RETIRED, key)) {
-            const { pattern, form } = RETIRED[key];
-            if (typeof value[key] === "string" && pattern.test(value[key])) {
-                notices.push(diagnostic({
-                    code: "CONTRACT_FIELD_IGNORED", severity: "info",
-                    message: `${key} is no longer used. It was ignored and not checked.`, pointer: `/${key}`,
-                }));
-            } else {
-                problem(`/${key}`, `${key} is no longer used; when present it must be ${form}. Remove it from the contract.`);
-            }
-        } else if (!TOP_LEVEL.includes(key)) {
+        if (!TOP_LEVEL.includes(key)) {
             problem(`/${pointerToken(key)}`, "Unknown contract field.", "CONTRACT_UNKNOWN_FIELD");
         }
     }
@@ -125,9 +101,8 @@ export function validateContract(value) {
         check("sourceRevision", (v) => v === null || boundedString(v, 128), "sourceRevision must be null or 1-128 printable characters.");
     }
 
-    if (problems.length) return { contract: null, problems, notices };
+    if (problems.length) return { contract: null, problems };
     return {
-        notices,
         contract: {
             schemaVersion: value.schemaVersion,
             manifestPath: value.manifestPath,
@@ -150,8 +125,7 @@ export function validateContract(value) {
 
 /**
  * Decodes, parses and validates contract bytes. Throws CONTRACT_INVALID with diagnostics.
- * Returns the contract (without any retired field) and its informational `notices`.
- * @returns {{ schemaVersion: number, manifestPath: string, provenance: object, notices: object[] }}
+ * @returns {{ schemaVersion: number, manifestPath: string, provenance: object }}
  */
 export function parseContract(bytes) {
     let text;
@@ -178,12 +152,12 @@ export function parseContract(bytes) {
             })],
         });
     }
-    const { contract, problems, notices } = validateContract(value);
+    const { contract, problems } = validateContract(value);
     if (!contract) {
         throw new CodedError("CONTRACT_INVALID", `The contract has ${problems.length} problem${problems.length === 1 ? "" : "s"}.`, {
             diagnostics: problems,
             hint: "Fix the fields named by each diagnostic's pointer, write a fresh contract and submit again.",
         });
     }
-    return { ...contract, notices };
+    return contract;
 }

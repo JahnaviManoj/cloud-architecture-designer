@@ -1,17 +1,17 @@
-// Direct send: puts a canvas request into Copilot chat (spec SEC-4 to SEC-8).
+// Direct send: puts a canvas request into Copilot chat.
 //
 // The SDK session sits behind an adapter. Only extension.mjs hands the real
 // session in (attachSession); tests hand in a fake the same way. No setting,
-// file or action input can supply or replace one (SEC-6).
+// file or action input can supply or replace one.
 //
 // One DirectSender serves every canvas panel of the extension process:
 //   - send({ prompt, mode: "enqueue" }) returning a message ID means the host
 //     admitted the message: "queued". Copilot's user.message (or an assistant
-//     reply) for that ID means it was picked up: "sent" (D12).
+//     reply) for that ID means it was picked up: "sent".
 //   - a throw is "failed" (reason busy or refused); no ID, a timeout or a closed
 //     session is "delivery_unknown". Nothing is ever resent automatically.
 //   - only events about our own message ID count; subagent events are ignored.
-//   - at most 10 sends a minute in total, across all panels (SEC-8, D11).
+//   - at most 10 sends a minute in total, across all panels.
 // Pattern from awesome-copilot's chronicle-stats extension (waitForCoachReply).
 
 import { CodedError } from "./worker-jobs.mjs";

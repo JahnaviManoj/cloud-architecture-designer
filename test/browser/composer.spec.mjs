@@ -1,8 +1,8 @@
-// Stage 18: the panel's request composer in a real browser.
-//   - Ask Copilot / Suggest a change / Refresh on the selected outline item (ASK-1, CHG-1, INT-1)
-//   - a frozen target that agent inspections never move (ASK-2, ASK-3)
-//   - drafts, search and focus that survive polling and redraws (INT-2, INT-4)
-//   - copy to chat, the clipboard fallback and the Continue in Copilot chat notice (ASK-7, CHG-7)
+// The panel's request composer in a real browser.
+//   - Ask Copilot / Suggest a change / Refresh on the selected outline item
+//   - a frozen target that agent inspections never move
+//   - drafts, search and focus that survive polling and redraws
+//   - copy to chat, the clipboard fallback and the Continue in Copilot chat notice
 //   - Copilot-reported status labelled as such, stale targets, keyboard-only use
 // Agent actions go through the test harness exactly as Copilot calls them.
 // The clipboard is replaced by a recorder (or a refusal) before the page loads,
@@ -74,7 +74,7 @@ async function tabTo(page, name) {
 
 // --- Entry points ------------------------------------------------------------------
 
-test("ASK-1: selecting an item offers the three intents and creates no request", async ({ page }) => {
+test("selecting an item offers the three intents and creates no request", async ({ page }) => {
     const { state } = await openProd(page);
     await expect(page.getByRole("button", { name: "Ask Copilot", exact: true })).toBeHidden();
     await select(page, "Service checkout");
@@ -85,7 +85,7 @@ test("ASK-1: selecting an item offers the three intents and creates no request",
     expect((await state()).requests).toEqual([]);
 });
 
-test("ASK-2: the composer names the item it is about and takes the focus", async ({ page }) => {
+test("the composer names the item it is about and takes the focus", async ({ page }) => {
     await openProd(page);
     await startAsk(page);
     await expect(composer(page)).toContainText("About: Service checkout");
@@ -93,7 +93,7 @@ test("ASK-2: the composer names the item it is about and takes the focus", async
     await expect(page.getByLabel("Your question")).toBeVisible();
 });
 
-test("ASK-3: an agent inspection moves the selection but never the composer's target", async ({ page }) => {
+test("an agent inspection moves the selection but never the composer's target", async ({ page }) => {
     const { canvas, renderId } = await openProd(page);
     await startAsk(page);
     await requestText(page).fill("Why doesn't this select any pods?");
@@ -112,7 +112,7 @@ test("ASK-3: an agent inspection moves the selection but never the composer's ta
 
 // --- Surviving updates ---------------------------------------------------------------
 
-test("INT-2: text, focus and the search query survive polling and agent view changes", async ({ page }) => {
+test("text, focus and the search query survive polling and agent view changes", async ({ page }) => {
     const { canvas } = await openProd(page);
     await outline(page).getByRole("searchbox").fill("checkout");
     await startAsk(page);
@@ -130,7 +130,7 @@ test("INT-2: text, focus and the search query survive polling and agent view cha
     await expect(composer(page)).toContainText("About: Service checkout");
 });
 
-test("INT-2: keyboard focus on an outline item survives a redraw", async ({ page }) => {
+test("keyboard focus on an outline item survives a redraw", async ({ page }) => {
     const { canvas } = await openProd(page);
     await outlineItem(page, "Ingress checkout").focus();
     await canvas.agent("set_view", { expectedRevision: 1, changes: { direction: "LR" } });
@@ -138,7 +138,7 @@ test("INT-2: keyboard focus on an outline item survives a redraw", async ({ page
     await expect(outlineItem(page, "Ingress checkout")).toBeFocused();
 });
 
-test("INT-2: on a wide panel a long outline scrolls in its card and keeps its place when an item is selected", async ({ page }) => {
+test("on a wide panel a long outline scrolls in its card and keeps its place when an item is selected", async ({ page }) => {
     const canvas = await openCanvas();
     opened.push(canvas);
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -161,7 +161,7 @@ test("INT-2: on a wide panel a long outline scrolls in its card and keeps its pl
     await expect(item).toBeInViewport();
 });
 
-test("INT-4: searching and navigating create no request and leave the image alone", async ({ page }) => {
+test("searching and navigating create no request and leave the image alone", async ({ page }) => {
     const { state } = await openProd(page);
     const before = await state();
     await outline(page).getByRole("searchbox").fill("fixture");
@@ -175,7 +175,7 @@ test("INT-4: searching and navigating create no request and leave the image alon
 
 // --- Text limit -------------------------------------------------------------------------
 
-test("ASK-4: the counter counts UTF-8 bytes and Copy is refused above 4 KiB", async ({ page }) => {
+test("the counter counts UTF-8 bytes and Copy is refused above 4 KiB", async ({ page }) => {
     await openProd(page);
     await startAsk(page);
     const count = composer(page).locator("#composer-count");
@@ -191,7 +191,7 @@ test("ASK-4: the counter counts UTF-8 bytes and Copy is refused above 4 KiB", as
 
 // --- Copy to chat --------------------------------------------------------------------------
 
-test("ASK-7: Copy puts the fixed request on the clipboard and says copied, never sent", async ({ page }) => {
+test("Copy puts the fixed request on the clipboard and says copied, never sent", async ({ page }) => {
     const { state } = await openProd(page);
     await startAsk(page);
     await requestText(page).fill("Why doesn't this select any pods?");
@@ -212,7 +212,7 @@ test("ASK-7: Copy puts the fixed request on the clipboard and says copied, never
     await expect(composer(page)).toBeHidden();
 });
 
-test("ASK-7: when the clipboard is blocked, the request text is shown ready to copy by hand", async ({ page }) => {
+test("when the clipboard is blocked, the request text is shown ready to copy by hand", async ({ page }) => {
     const { state } = await openProd(page, { blocked: true });
     await startAsk(page);
     await requestText(page).fill("Why?");
@@ -226,7 +226,7 @@ test("ASK-7: when the clipboard is blocked, the request text is shown ready to c
     await expect(fallback).toBeFocused();
 });
 
-test("CHG-7: the Continue in Copilot chat notice can be dismissed without closing the request", async ({ page }) => {
+test("the Continue in Copilot chat notice can be dismissed without closing the request", async ({ page }) => {
     const { state } = await openProd(page);
     await select(page, "Service checkout");
     await page.getByRole("button", { name: "Suggest a change", exact: true }).click();
@@ -253,7 +253,7 @@ test("dismissing a request closes it on the server", async ({ page }) => {
     expect((await state()).requests).toEqual([]);
 });
 
-test("INT-3: a second change request waits until the first is dismissed", async ({ page }) => {
+test("a second change request waits until the first is dismissed", async ({ page }) => {
     await openProd(page);
     await select(page, "Service checkout");
     await page.getByRole("button", { name: "Suggest a change", exact: true }).click();

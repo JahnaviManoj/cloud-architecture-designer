@@ -1,4 +1,4 @@
-# Helm Architecture saved view. Applied when this release and profile is submitted; written by publish_diagram and save_view.
+# Cloud Architecture Designer saved view. Applied when this release and profile is submitted; written by publish_diagram and save_view.
 schemaVersion: 1
 diagram:
   release: harbor
@@ -8,6 +8,6 @@ view:
   direction: TB
   hiddenKinds: []
 generator:
-  extension: "1.2.0"
+  extension: "1.0.0"
   viz: "3.31.0"
   graphviz: "16.1.0"

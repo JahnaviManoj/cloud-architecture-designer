@@ -1,7 +1,7 @@
 // Report files: complete sanitized details that do not fit an action response.
 //
 // Each instance writes into its own fresh directory,
-//   <workspace>/.cache/helm-architecture/reports/<random>/
+//   <workspace>/.cache/cloud-architecture-designer/reports/<random>/
 // so the agent can read the files with its normal file tools. Files hold only
 // data that is already sanitized (diagnostics, inspection details), are written
 // through a temporary file and an atomic rename, and are deleted, with the
@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { CodedError } from "./worker-jobs.mjs";
 import { displayPath, ensureDirInside, isInside, realWorkspaceRoot } from "./paths.mjs";
 
-export const REPORTS_SUBDIR = [".cache", "helm-architecture", "reports"];
+export const REPORTS_SUBDIR = [".cache", "cloud-architecture-designer", "reports"];
 /** Upper bound for one report file. Graph limits keep real reports far below it. */
 export const MAX_REPORT_BYTES = 8 * 1024 * 1024;
 const REPORT_NAME = /^[a-z0-9][a-z0-9-]{0,120}\.json$/;

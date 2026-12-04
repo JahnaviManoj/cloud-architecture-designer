@@ -18,7 +18,7 @@ export const ACTIONS = Object.freeze({
     create_request:     { method: "createRequest",     agent: false, panel: true },
     dismiss_request:    { method: "dismissRequest",    agent: false, panel: true },
     request_agent:      { method: "requestAgent",      agent: false, panel: true },
-    // Going back to a request's render, and choosing a new commit as its baseline (LIFE-1, LIFE-2, D8).
+    // Going back to a request's render, and choosing a new commit as its baseline.
     show_render:        { method: "showRender",        agent: false, panel: true },
     use_new_baseline:   { method: "useNewBaseline",    agent: false, panel: true },
 });

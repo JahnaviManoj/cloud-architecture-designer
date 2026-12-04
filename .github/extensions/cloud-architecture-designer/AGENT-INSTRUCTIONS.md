@@ -1,6 +1,6 @@
-# Helm Architecture canvas: agent workflow
+# Cloud Architecture Designer canvas: agent workflow
 
-This repository has the Copilot canvas **Helm Architecture**, that draws Kubernetes manifests as an architecture diagram. The canvas never runs Helm. You render charts with your own terminal tools, then pass the canvas one file path.
+This repository has the Copilot canvas **Cloud Architecture Designer**, that draws Kubernetes manifests as an architecture diagram. The canvas never runs Helm. You render charts with your own terminal tools, then pass the canvas one file path.
 
 ## Finding the chart
 
@@ -12,7 +12,7 @@ This repository has the Copilot canvas **Helm Architecture**, that draws Kuberne
 ## Render and submit a chart
 
 1. Check that `helm` is available (`helm version`). If it is not, say so and stop. The canvas itself does not need Helm.
-2. Create a **new** directory for every render, for example `.cache/helm-architecture/checkout-prod-001/`. Never reuse or overwrite an earlier one. `.cache/` is ignored by Git.
+2. Create a **new** directory for every render, for example `.cache/cloud-architecture-designer/checkout-prod-001/`. Never reuse or overwrite an earlier one. `.cache/` is ignored by Git.
 3. Render client-side, with the values files in precedence order:
    ```sh
    helm template <release> <chart> --namespace <ns> --dry-run=client --include-crds -f <values-1> -f <values-2> > <dir>/manifests.yaml
@@ -73,7 +73,7 @@ When the user asks you to fix something the diagram shows (for example a Service
 
 ## Handle a canvas request
 
-The user can select an item in the panel and press **Ask Copilot**, **Suggest a change** or **Refresh**. The panel then sends, or the user pastes, a chat message such as "Chart change request from the Helm Architecture canvas, request q-…". The message holds only fixed canvas text, the request ID and the user's words.
+The user can select an item in the panel and press **Ask Copilot**, **Suggest a change** or **Refresh**. The panel then sends, or the user pastes, a chat message such as "Chart change request from the Cloud Architecture Designer canvas, request q-…". The message holds only fixed canvas text, the request ID and the user's words.
 
 1. **Read the request.** Call `get_change_request` with the `requestId` from the message. It returns:
    - the intent: `ask`, `change` or `refresh`
@@ -98,13 +98,13 @@ The user can select an item in the panel and press **Ask Copilot**, **Suggest a 
 5. **Render the baseline** (change requests), the chart as it is in `baseline.commit`:
    1. Create a temporary checkout of that commit **outside the workspace**, so the user's files are not touched:
       ```sh
-      git worktree add --detach <system temp dir>/helm-arch-baseline-<n> <baseline.commit>
+      git worktree add --detach <system temp dir>/cloud-arch-baseline-<n> <baseline.commit>
       ```
    2. If the chart has dependencies that are not committed, run `helm dependency build` in the checkout, and tell the user first, because it may use the network.
    3. Render the chart and values files **from the checkout**, into a new directory **inside the workspace** as usual (keep the Windows `cmd /c` redirect).
    4. In `contract.json`, write the same `chart` and `values` paths as for the working tree (relative to the repository, not the temporary folder), and set `sourceRevision` to the full commit from `lifecycle.baseline.commit`.
    5. Call `submit_manifests` with `contractPath`, `requestId` and `role: "baseline"`. The canvas keeps the baseline but does not show it, so the user's diagram does not move.
-   6. Remove the checkout: `git worktree remove --force <system temp dir>/helm-arch-baseline-<n>`.
+   6. Remove the checkout: `git worktree remove --force <system temp dir>/cloud-arch-baseline-<n>`.
 6. **Render the working tree** (change and refresh requests), the files as they are now:
    1. Run `helm lint` on the chart and report its result.
    2. Render with the same release, namespace, values files in the same order and the same flags as the baseline, into a new directory.
@@ -125,7 +125,7 @@ Never run `helm install`, `helm upgrade` or anything else that changes a cluster
 
 - Only publish when the user asks.
 - Call `publish_diagram` with the latest `revision`. A `STALE_REVISION` error has the same meaning as for `set_view`, and the user may have switched renders: check that the active render is the one to publish before you retry. With no `target`, the image goes to `docs/diagrams/<release>-<profile>.svg`. Any `target` must be an `.svg` below `docs/diagrams/`.
-- Pass `updateDocs: true` only when the user wants `docs/architecture.md` updated. The canvas replaces only the lines between its `<!-- helm-architecture:<release>-<profile>:start -->` and `:end -->` markers.
+- Pass `updateDocs: true` only when the user wants `docs/architecture.md` updated. The canvas replaces only the lines between its `<!-- cloud-architecture-designer:<release>-<profile>:start -->` and `:end -->` markers.
   - Report `docsStatus`.
   - If it is `missing_or_ambiguous` or `conflict`, give the user the returned `markdown` snippet. Do not add markers or edit the page yourself unless asked.
 - Publishing the same revision again writes identical bytes and never adds a second embed.

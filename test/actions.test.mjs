@@ -1,4 +1,4 @@
-// Stage 3 tests: the registered actions (submit_manifests, inspect_graph,
+// The registered actions (submit_manifests, inspect_graph,
 // set_view), shared handlers for the panel and the agent, render IDs and
 // revisions, stale requests, report files, the panel's POST endpoint,
 // instance isolation and cleanup.
@@ -16,14 +16,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
-import { refreshPrompt } from "../.github/extensions/helm-architecture/lib/instance.mjs";
-import { MAX_SUBMIT_RESPONSE_BYTES, ParseJobs } from "../.github/extensions/helm-architecture/lib/ingest.mjs";
-import { WorkerJobs } from "../.github/extensions/helm-architecture/lib/worker-jobs.mjs";
-import { MAX_DETAIL_RESPONSE_BYTES, PAGE_SIZE } from "../.github/extensions/helm-architecture/lib/inspect.mjs";
-import { edgeId } from "../.github/extensions/helm-architecture/lib/graph.mjs";
-import { compareGraphs } from "../.github/extensions/helm-architecture/lib/compare.mjs";
+import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
+import { PANEL_ACTIONS } from "../.github/extensions/cloud-architecture-designer/lib/actions.mjs";
+import { refreshPrompt } from "../.github/extensions/cloud-architecture-designer/lib/instance.mjs";
+import { MAX_SUBMIT_RESPONSE_BYTES, ParseJobs } from "../.github/extensions/cloud-architecture-designer/lib/ingest.mjs";
+import { WorkerJobs } from "../.github/extensions/cloud-architecture-designer/lib/worker-jobs.mjs";
+import { MAX_DETAIL_RESPONSE_BYTES, PAGE_SIZE } from "../.github/extensions/cloud-architecture-designer/lib/inspect.mjs";
+import { edgeId } from "../.github/extensions/cloud-architecture-designer/lib/graph.mjs";
+import { compareGraphs } from "../.github/extensions/cloud-architecture-designer/lib/compare.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = "test/fixtures";
@@ -55,7 +55,7 @@ async function open(workspace = ROOT, canvas) {
     const c = canvas ?? createCanvasOptions();
     if (!canvas) canvases.push(c);
     const instanceId = `s3-${nextId++}`;
-    const ctx = { sessionId: "test", extensionId: "test", canvasId: "helm-architecture", instanceId, session: { workingDirectory: workspace } };
+    const ctx = { sessionId: "test", extensionId: "test", canvasId: "cloud-architecture-designer", instanceId, session: { workingDirectory: workspace } };
     const { url } = await c.options.open(ctx);
     const call = (name, input) => c.options.actions.find((a) => a.name === name).handler({ ...ctx, actionName: name, input });
     return { canvas: c, ctx, url, call, instance: await c.instances.get(instanceId) };
@@ -65,7 +65,7 @@ const submit = (h, path) => h.call("submit_manifests", { contractPath: path });
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
 
 function tempWorkspace() {
-    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-s3-")));
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-s3-")));
     temps.push(dir);
     return dir;
 }
@@ -158,7 +158,7 @@ test("submit_manifests, inspect_graph and set_view are registered with strict sc
     canvases.push(c);
     const byName = Object.fromEntries(c.options.actions.map((a) => [a.name, a]));
     assert.deepEqual(byName.submit_manifests.inputSchema.required, ["contractPath"]);
-    // Stage 20 (D6) added two optional inputs; contractPath alone stays the only required one (COMPAT-4).
+    // requestId and role are optional; contractPath alone stays the only required input.
     assert.deepEqual(Object.keys(byName.submit_manifests.inputSchema.properties), ["contractPath", "requestId", "role"]);
     assert.deepEqual(byName.inspect_graph.inputSchema.required, ["renderId"]);
     assert.deepEqual(Object.keys(byName.inspect_graph.inputSchema.properties), ["renderId", "id", "cursor"]);
@@ -176,9 +176,7 @@ test("submit_manifests, inspect_graph and set_view are registered with strict sc
     for (const phrase of ["NEW directory", "exited with status 0", "contract.json LAST", "contractPath", '"schemaVersion":1']) {
         assert.ok(byName.submit_manifests.description.includes(phrase), phrase);
     }
-    for (const phrase of ["manifestSha256", "SHA-256"]) {
-        assert.ok(!byName.submit_manifests.description.includes(phrase), `no ${phrase}`);
-    }
+    assert.ok(!byName.submit_manifests.description.includes("SHA-256"), "no SHA-256");
     assert.ok(byName.inspect_graph.description.includes("/spec/selector/app"));
     assert.ok(!PANEL_ACTIONS.has("submit_manifests"), "the panel cannot submit; refreshing is an agent request");
 });
@@ -214,7 +212,7 @@ test("submit is path-only and returns bounded metadata under 4 KiB", async () =>
     assert.equal(r.revision, 1);
     assert.equal(r.profile, "prod");
     assert.deepEqual({ nodes: r.counts.nodes, edges: r.counts.edges }, { nodes: 5, edges: 3 });
-    for (const key of ["svg", "resources", "edges", "provenance", "manifestSha256"]) assert.ok(!(key in r), `no ${key} in the response`);
+    for (const key of ["svg", "resources", "edges", "provenance"]) assert.ok(!(key in r), `no ${key} in the response`);
 
     for (const input of [{}, { contractPath: 7 }, { contractPath: "a", extra: 1 }, { contractPath: "C:\\abs\\contract.json" }]) {
         const bad = await h.call("submit_manifests", input);
@@ -236,7 +234,7 @@ test("an older overlapping submission is superseded; the newest one is installed
     assert.equal(s.renderId, b.renderId);
     assert.equal(s.revision, 1);
     assert.equal(s.snapshot.provenance.profile, "prod");
-    // W5-3: merged from stage 1, the superseded submission installed no snapshot of its own.
+    // The superseded submission installed no snapshot of its own.
     assert.equal(h.instance.snapshots.size, 1);
 });
 
@@ -252,7 +250,7 @@ parentPort.on("message", ({ id, payload }) => {
 `;
 
 /** The real parse worker, except that a manifest containing STALL_THIS_PARSE blocks its thread forever. */
-const PARSE_WORKER_HREF = new URL("../.github/extensions/helm-architecture/lib/parse-worker.mjs", import.meta.url).href;
+const PARSE_WORKER_HREF = new URL("../.github/extensions/cloud-architecture-designer/lib/parse-worker.mjs", import.meta.url).href;
 const STALLING_PARSE_WORKER = `import { parentPort } from "node:worker_threads";
 const on = parentPort.on.bind(parentPort);
 let real;
@@ -271,7 +269,7 @@ function writeWorker(source) {
     return pathToFileURL(file);
 }
 
-test("W5-1: a stuck or crashed job fails alone; queued jobs run on a fresh worker", async () => {
+test("a stuck or crashed job fails alone; queued jobs run on a fresh worker", async () => {
     const jobs = new WorkerJobs({
         workerUrl: writeWorker(TEST_WORKER), timeoutMs: 1500,
         timeoutCode: "TEST_TIMEOUT", timeoutMessage: (ms) => `over ${ms} ms`, crashCode: "TEST_CRASH", label: "test",
@@ -305,7 +303,7 @@ test("W5-1: a stuck or crashed job fails alone; queued jobs run on a fresh worke
     }
 });
 
-test("W5-2: a stalled older submission does not fail the newer one", async () => {
+test("a stalled older submission does not fail the newer one", async () => {
     const ws = tempWorkspace();
     const h = await open(ws);
     await h.instance.parseJobs.dispose();
@@ -651,7 +649,7 @@ test("a large comparison stays under 16 KiB and names a report file", async () =
     assert.equal(r.changesTruncated, true);
     assert.ok(r.changes.length < r.changeCount);
     assert.ok(bytes(r) <= MAX_DETAIL_RESPONSE_BYTES, `${bytes(r)} bytes`);
-    assert.match(r.detailsPath, /^\.cache\/helm-architecture\/reports\/[0-9a-f]{12}\/compare-r-[0-9a-f]{16}-r-[0-9a-f]{16}\.json$/);
+    assert.match(r.detailsPath, /^\.cache\/cloud-architecture-designer\/reports\/[0-9a-f]{12}\/compare-r-[0-9a-f]{16}-r-[0-9a-f]{16}\.json$/);
     const report = JSON.parse(readFileSync(join(ROOT, r.detailsPath), "utf8"));
     assert.equal(report.changes.length, r.changeCount, "the report file has every change");
 });
@@ -692,7 +690,7 @@ test("more than 10 diagnostics: the response stays small and detailsPath has the
     assert.equal(r.diagnostics.length, 10);
     assert.equal(r.diagnosticCount, 15);
     assert.equal(r.diagnosticsTruncated, true);
-    assert.match(r.detailsPath, /^\.cache\/helm-architecture\/reports\/[0-9a-f]{12}\/diagnostics-r-[0-9a-f]{16}\.json$/);
+    assert.match(r.detailsPath, /^\.cache\/cloud-architecture-designer\/reports\/[0-9a-f]{12}\/diagnostics-r-[0-9a-f]{16}\.json$/);
     assert.ok(bytes(r) < MAX_SUBMIT_RESPONSE_BYTES);
 
     const report = JSON.parse(readFileSync(join(ws, r.detailsPath), "utf8"));
@@ -813,7 +811,7 @@ test("report files are not written through a link that leaves the workspace", as
     assert.equal(r.ok, true);
     assert.equal(r.detailsPath, undefined);
     assert.equal(r.detailsError, "WRITE_FAILED");
-    // F6-2: folders are created one level at a time, so not even helm-architecture/ appears outside.
+    // Folders are created one level at a time, so not even cloud-architecture-designer/ appears outside.
     assert.deepEqual(readdirSync(outside), []);
 });
 
@@ -849,12 +847,12 @@ test("using the canvas leaves the user's own .github/copilot-instructions.md alo
 test("the extension writes nothing to stdout, which belongs to the SDK's JSON-RPC connection", () => {
     // Run in a child process, so that the test runner's own output cannot mix in: its stdout must stay empty.
     const ws = fixtureWorkspace();
-    const canvasHref = new URL("../.github/extensions/helm-architecture/lib/canvas.mjs", import.meta.url).href;
+    const canvasHref = new URL("../.github/extensions/cloud-architecture-designer/lib/canvas.mjs", import.meta.url).href;
     const script = `
 import { createCanvasOptions } from ${JSON.stringify(canvasHref)};
 const fail = (what, r) => { process.stderr.write(what + ": " + JSON.stringify(r) + "\\n"); process.exit(1); };
 const c = createCanvasOptions();
-const ctx = { instanceId: "stdout-check", session: { workingDirectory: process.env.HELM_ARCH_TEST_WS } };
+const ctx = { instanceId: "stdout-check", session: { workingDirectory: process.env.CLOUD_ARCH_TEST_WS } };
 await c.options.open(ctx);
 const call = async (name, input) => {
     const r = await c.options.actions.find((a) => a.name === name).handler({ ...ctx, input });
@@ -876,7 +874,7 @@ process.stderr.write("all six actions ran\\n");
     const file = join(tempWorkspace(), "stdout-check.mjs");
     writeFileSync(file, script);
     const r = spawnSync(process.execPath, [file], {
-        env: { ...process.env, HELM_ARCH_TEST_WS: ws }, encoding: "utf8", timeout: 60_000,
+        env: { ...process.env, CLOUD_ARCH_TEST_WS: ws }, encoding: "utf8", timeout: 60_000,
     });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stderr, /all six actions ran/);
@@ -914,8 +912,8 @@ test("the refresh prompt is built from provenance and names the canvas", async (
     assert.equal(s.refreshPrompt, refreshPrompt(s.snapshot.provenance));
     assert.equal(s.refreshPrompt,
         "Re-render the checkout Helm chart at charts/checkout for the prod profile in namespace shop with the values files "
-        + "values/common.yaml, values/prod.yaml (in that order), write a fresh submission under .cache/helm-architecture/, "
-        + "and submit it to the Helm Architecture canvas.");
+        + "values/common.yaml, values/prod.yaml (in that order), write a fresh submission under .cache/cloud-architecture-designer/, "
+        + "and submit it to the Cloud Architecture Designer canvas.");
     assert.equal("stage" in s, false, "releases are identified by version, not a development stage");
     assert.equal(s.workspaceRoot, ROOT);
 });

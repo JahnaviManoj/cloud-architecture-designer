@@ -62,8 +62,8 @@ export function markdownEmbed(segments, provenance) {
 }
 
 export const markers = (p) => ({
-    start: `<!-- helm-architecture:${p.release}-${p.profile}:start -->`,
-    end: `<!-- helm-architecture:${p.release}-${p.profile}:end -->`,
+    start: `<!-- cloud-architecture-designer:${p.release}-${p.profile}:start -->`,
+    end: `<!-- cloud-architecture-designer:${p.release}-${p.profile}:end -->`,
 });
 
 // --- Locks -----------------------------------------------------------------------

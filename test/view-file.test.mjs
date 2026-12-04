@@ -1,4 +1,4 @@
-// Stage 8 tests: saved view files (Helm-Canvas-Specification-v3.md, "Change 3").
+// Saved view files.
 // docs/diagrams/<release>-<profile>.view.yaml is loaded by submit_manifests and
 // written only by publish_diagram and save_view. Run with `npm test`; no
 // Copilot host, Helm or network is required.
@@ -15,12 +15,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
+import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
+import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/cloud-architecture-designer/lib/actions.mjs";
 import {
     MAX_VIEW_FILE_BYTES, VIEW_FILE_COMMENT, assertReplaceable, compareGenerator, parseViewFile, serializeViewFile, viewFilePath,
-} from "../.github/extensions/helm-architecture/lib/view-file.mjs";
-import { writeAtomic } from "../.github/extensions/helm-architecture/lib/publish.mjs";
+} from "../.github/extensions/cloud-architecture-designer/lib/view-file.mjs";
+import { writeAtomic } from "../.github/extensions/cloud-architecture-designer/lib/publish.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const VIEWS = join(ROOT, "test", "fixtures", "views");
@@ -46,7 +46,7 @@ const fixture = (name) => readFileSync(join(VIEWS, `${name}.view.yaml`));
 
 /** A temporary workspace with the rendered fixtures under r/<case>/ and optional view files (path -> bytes). */
 function workspace(files = {}) {
-    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-vf-")));
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-vf-")));
     temps.push(ws);
     cpSync(join(ROOT, "test", "fixtures", "rendered"), join(ws, "r"), { recursive: true });
     for (const [rel, data] of Object.entries(files)) put(ws, rel, data);
@@ -99,7 +99,7 @@ function assertRejected(res, code, diagnostic, pointer) {
 
 // --- Format --------------------------------------------------------------------
 
-test("C3-1: the serializer writes a fixed layout", () => {
+test("the serializer writes a fixed layout", () => {
     const out = serializeViewFile({
         ...PROD, view: { groupBy: "namespace", direction: "LR", hiddenKinds: ["Secret", "ConfigMap"] },
         generator: { extension: "1.1.0", viz: "3.31.0", graphviz: "12.2.1" },
@@ -129,7 +129,7 @@ test("C3-1: the serializer writes a fixed layout", () => {
     assert.ok(none.endsWith("  hiddenKinds: []\n") && !none.includes("generator"), "no generator when no version is known");
 });
 
-test("C3-2: every view survives a round trip, including kinds YAML could misread", () => {
+test("every view survives a round trip, including kinds YAML could misread", () => {
     const kindSets = [[], ["Secret"], ["Null", "True", "No", "constructor", "Secret", "Y", "Off"]];
     for (const groupBy of ["namespace", "none"]) {
         for (const direction of ["TB", "LR"]) {
@@ -145,7 +145,7 @@ test("C3-2: every view survives a round trip, including kinds YAML could misread
     assert.match(serializeViewFile({ ...PROD, view: { ...DEFAULT, hiddenKinds: ["Null"] } }).toString(), /- "Null"\n/);
 });
 
-test("C3-3: a hand-written file and a minimal file load", async () => {
+test("a hand-written file and a minimal file load", async () => {
     const hand = parseViewFile(fixture("valid-hand-written"), { path: PROD_FILE });
     assert.deepEqual(hand.view, LR_HIDDEN, "kinds sorted on load");
     assert.equal(hand.generator, null);
@@ -166,7 +166,7 @@ test("C3-3: a hand-written file and a minimal file load", async () => {
     assert.equal((await h2.call("set_view", { expectedRevision: 1, changes: DEFAULT })).changed, false);
 });
 
-test("C3-4: unknown fields are rejected with one diagnostic each and their pointers", () => {
+test("unknown fields are rejected with one diagnostic each and their pointers", () => {
     for (const [name, pointer] of [["unknown-top-level", "/theme"], ["unknown-view-field", "/view/zoom"], ["unknown-generator-field", "/generator/os"]]) {
         assert.throws(() => parseViewFile(fixture(name), { path: PROD_FILE }), (err) => {
             assert.equal(err.code, "VIEW_FILE_INVALID");
@@ -179,7 +179,7 @@ test("C3-4: unknown fields are rejected with one diagnostic each and their point
         (err) => err.diagnostics.filter((d) => d.code === "VIEW_FILE_UNKNOWN_FIELD").length === 2);
 });
 
-test("C3-5: only schemaVersion 1 is read; a newer file reports only its version", () => {
+test("only schemaVersion 1 is read; a newer file reports only its version", () => {
     for (const value of ["2", '"1"', "1.5", "0"]) {
         assert.throws(() => parseViewFile(Buffer.from(`schemaVersion: ${value}\nview: {}\n`), { path: PROD_FILE, extensionVersion: "1.1.0" }), (err) => {
             assert.equal(err.code, "VIEW_FILE_SCHEMA_UNSUPPORTED", value);
@@ -195,7 +195,7 @@ test("C3-5: only schemaVersion 1 is read; a newer file reports only its version"
         (err) => err.diagnostics[0].code === "VIEW_FILE_MISSING_FIELD" && err.diagnostics[0].pointer === "/view");
 });
 
-test("C3-6: wrong field values are rejected with their pointers", () => {
+test("wrong field values are rejected with their pointers", () => {
     const kinds51 = Array.from({ length: 51 }, (_, i) => `    - Kind${i}\n`).join("");
     const cases = [
         [fixture("bad-direction"), "/view/direction"],
@@ -215,7 +215,7 @@ test("C3-6: wrong field values are rejected with their pointers", () => {
     assert.throws(() => parseViewFile(fixture("kind-null"), { path: PROD_FILE }), (err) => err.diagnostics[0].message.includes('quote it: "Null"'));
 });
 
-test("C3-7: syntax problems are rejected; a UTF-8 byte-order mark is accepted", async () => {
+test("syntax problems are rejected; a UTF-8 byte-order mark is accepted", async () => {
     const syntax = ["syntax-broken", "two-documents", "duplicate-key", "alias", "root-is-list"].map((n) => [n, fixture(n)]);
     syntax.push(["tag", Buffer.from("schemaVersion: 1\nview: !custom {}\n")]);
     syntax.push(["utf-16", Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("schemaVersion: 1\nview: {}\n", "utf16le")])]);
@@ -244,7 +244,7 @@ test("C3-7: syntax problems are rejected; a UTF-8 byte-order mark is accepted", 
 
 // --- Loading -------------------------------------------------------------------
 
-test("C3-8: the first submission loads the saved view, lays out once and leaves the file alone", async () => {
+test("the first submission loads the saved view, lays out once and leaves the file alone", async () => {
     const ws = workspace({ [PROD_FILE]: fixture("valid-lr-hidden") });
     const before = stamp(ws, PROD_FILE);
     const h = await open(ws);
@@ -265,7 +265,7 @@ test("C3-8: the first submission loads the saved view, lays out once and leaves 
     assert.ok(size(res) < 4096);
 });
 
-test("C3-9: without a view file the canvas behaves as in v2", async () => {
+test("without a view file the canvas uses the default view", async () => {
     const h = await open(workspace());
     const prod = await submit(h, "prod");
     assert.equal(prod.viewSource, "default");
@@ -280,7 +280,7 @@ test("C3-9: without a view file the canvas behaves as in v2", async () => {
     assert.equal(next.view.direction, "LR", "the session view is kept");
 });
 
-test("C3-10: view changes made in the session win over the file on a refresh", async () => {
+test("view changes made in the session win over the file on a refresh", async () => {
     const h = await open(workspace({ [PROD_FILE]: fixture("valid-lr-hidden") }));
     await submit(h, "prod");
     await h.call("set_view", { expectedRevision: 1, changes: { groupBy: "none", hiddenKinds: [] } });
@@ -289,7 +289,7 @@ test("C3-10: view changes made in the session win over the file on a refresh", a
     assert.deepEqual(again.view, { groupBy: "none", direction: "LR", hiddenKinds: [] });
 });
 
-test("C3-11: switching diagrams loads each one's own file", async () => {
+test("switching diagrams loads each one's own file", async () => {
     const staging = serializeViewFile({ release: "checkout", profile: "staging", view: { ...DEFAULT, groupBy: "none" } });
     const h = await open(workspace({ [PROD_FILE]: fixture("valid-lr-hidden"), [STAGING_FILE]: staging }));
     const results = [];
@@ -311,7 +311,7 @@ const INVALID = [
     ["bad-diagram-block", "VIEW_FILE_INVALID", "VIEW_FILE_UNKNOWN_FIELD"],
 ];
 
-test("C3-12: an invalid view file fails the submission; the last good image stays", async () => {
+test("an invalid view file fails the submission; the last good image stays", async () => {
     for (const [name, code, diagnostic] of INVALID) {
         const h = await open(workspace({ [PROD_FILE]: fixture(name) }));
         const res = await submit(h, "prod");
@@ -352,7 +352,7 @@ test("C3-12: an invalid view file fails the submission; the last good image stay
     assert.deepEqual(parseOnDisk(ws2, PROD_FILE).view, LR_HIDDEN);
 });
 
-test("C3-13: of two overlapping submissions only the newer one's view is installed", async () => {
+test("of two overlapping submissions only the newer one's view is installed", async () => {
     const staging = serializeViewFile({ release: "checkout", profile: "staging", view: { ...DEFAULT, groupBy: "none" } });
     const h = await open(workspace({ [PROD_FILE]: fixture("valid-lr-hidden"), [STAGING_FILE]: staging }));
     const [older, newer] = await Promise.all([submit(h, "prod"), submit(h, "staging")]);
@@ -362,7 +362,7 @@ test("C3-13: of two overlapping submissions only the newer one's view is install
     assert.equal(viewOf(h).path, STAGING_FILE);
 });
 
-test("C3-14: no action except publish and save rewrites the view file", async () => {
+test("no action except publish and save rewrites the view file", async () => {
     const ws = workspace({ [PROD_FILE]: fixture("valid-lr-hidden") });
     const before = stamp(ws, PROD_FILE);
     const h = await open(ws);
@@ -383,7 +383,7 @@ test("C3-14: no action except publish and save rewrites the view file", async ()
 
 // --- Saving --------------------------------------------------------------------
 
-test("C3-15: publish writes the image and the view file; again is unchanged", async () => {
+test("publish writes the image and the view file; again is unchanged", async () => {
     const ws = workspace();
     const h = await open(ws);
     await submit(h, "prod");
@@ -397,7 +397,7 @@ test("C3-15: publish writes the image and the view file; again is unchanged", as
         ...PROD, view: { groupBy: "namespace", direction: "LR", hiddenKinds: ["Secret"] },
         generator: { extension: h.instance.version, viz: h.instance.rendererCheck.vizVersion, graphviz: h.instance.jobs.graphvizVersion },
     });
-    assert.ok(read(ws, PROD_FILE).equals(expected), "the C3-1 form of the current view");
+    assert.ok(read(ws, PROD_FILE).equals(expected), "the serializer's fixed form of the current view");
 
     const before = { view: stamp(ws, PROD_FILE), svg: read(ws, "docs/diagrams/checkout-prod.svg") };
     const again = await h.call("publish_diagram", { expectedRevision: 2 });
@@ -415,7 +415,7 @@ test("C3-15: publish writes the image and the view file; again is unchanged", as
     assert.ok(!("view" in saved), "save_view does not echo the view");
 });
 
-test("C3-16: a failed image write writes no view file; a failed view write is reported", async () => {
+test("a failed image write writes no view file; a failed view write is reported", async () => {
     const ws = workspace();
     mkdirSync(join(ws, "docs", "diagrams", "checkout-prod.svg"), { recursive: true });
     const h = await open(ws);
@@ -423,7 +423,7 @@ test("C3-16: a failed image write writes no view file; a failed view write is re
     assert.equal((await h.call("publish_diagram", { expectedRevision: 1 })).code, "WRITE_FAILED");
     assert.ok(!existsSync(join(ws, PROD_FILE)), "no view file without the image");
 
-    const docs = (body) => `# Docs\n\n<!-- helm-architecture:checkout-prod:start -->\n${body}\n<!-- helm-architecture:checkout-prod:end -->\n`;
+    const docs = (body) => `# Docs\n\n<!-- cloud-architecture-designer:checkout-prod:start -->\n${body}\n<!-- cloud-architecture-designer:checkout-prod:end -->\n`;
     const ws2 = workspace();
     put(ws2, "docs/architecture.md", docs("old"));
     const h2 = await open(ws2);
@@ -451,7 +451,7 @@ test("C3-16: a failed image write writes no view file; a failed view write is re
     assert.deepEqual(viewOf(h2).last, { action: "published", revision: 1, status: "written" });
 });
 
-test("C3-17: save_view writes only the view file and rejects what it should", async () => {
+test("save_view writes only the view file and rejects what it should", async () => {
     const ws = workspace();
     const h = await open(ws);
     const input = { expectedRevision: 0 };
@@ -479,7 +479,7 @@ test("C3-17: save_view writes only the view file and rejects what it should", as
     assert.deepEqual(stamp(ws, PROD_FILE), before);
 });
 
-test("C3-18: a published view comes back in a new canvas with the same image", async () => {
+test("a published view comes back in a new canvas with the same image", async () => {
     const ws = workspace();
     const one = await open(ws);
     await submit(one, "prod");
@@ -495,7 +495,7 @@ test("C3-18: a published view comes back in a new canvas with the same image", a
     assert.equal(res.svgSha256, sha256(read(ws, "docs/diagrams/checkout-prod.svg")), "settings survive: identical image");
 });
 
-test("C3-19: a kind hidden by the saved view stays hidden when the chart adds it", async () => {
+test("a kind hidden by the saved view stays hidden when the chart adds it", async () => {
     const ws = workspace();
     const one = await open(ws);
     const missing = await submit(one, "prod-missing-secret");
@@ -511,7 +511,7 @@ test("C3-19: a kind hidden by the saved view stays hidden when the chart adds it
     assert.deepEqual(two.instance.diagram.visible, { nodes: 4, edges: 2 });
 });
 
-test("C3-20: hidden kinds the graph does not contain are reported and kept", async () => {
+test("hidden kinds the graph does not contain are reported and kept", async () => {
     const file = "schemaVersion: 1\nview:\n  hiddenKinds:\n    - Secret\n    - Secrets\n";
     const h = await open(workspace({ [PROD_FILE]: file }));
     const res = await submit(h, "prod");
@@ -521,7 +521,7 @@ test("C3-20: hidden kinds the graph does not contain are reported and kept", asy
     assert.deepEqual(res.view.hiddenKinds, ["Secret", "Secrets"]);
 });
 
-test("C3-21: generator records the running versions and is compared, never applied", async () => {
+test("generator records the running versions and is compared, never applied", async () => {
     const ws = workspace();
     const h = await open(ws);
     await submit(h, "prod");
@@ -559,8 +559,8 @@ test("C3-21: generator records the running versions and is compared, never appli
     }
 });
 
-test("C3-22: a docs/diagrams link that leaves the workspace is refused; no action takes a view path", async (t) => {
-    const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-vf-out-")));
+test("a docs/diagrams link that leaves the workspace is refused; no action takes a view path", async (t) => {
+    const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-vf-out-")));
     temps.push(outside);
     writeFileSync(join(outside, "checkout-prod.view.yaml"), fixture("valid-lr-hidden"));
     const ws = workspace();
@@ -589,7 +589,7 @@ test("C3-22: a docs/diagrams link that leaves the workspace is refused; no actio
     assert.equal((await h2.call("publish_diagram", { expectedRevision: 1, viewPath: "docs/diagrams/x.view.yaml" })).code, "INVALID_INPUT");
 });
 
-test("F4-3: a docs page or view file that is a named pipe never stalls the extension", { skip: process.platform === "win32" && "named pipes (FIFOs) do not exist on Windows" }, async () => {
+test("a docs page or view file that is a named pipe never stalls the extension", { skip: process.platform === "win32" && "named pipes (FIFOs) do not exist on Windows" }, async () => {
     const mkfifo = (ws, rel) => {
         mkdirSync(dirname(join(ws, rel)), { recursive: true });
         const r = spawnSync("mkfifo", [join(ws, rel)]);
@@ -619,8 +619,8 @@ test("F4-3: a docs page or view file that is a named pipe never stalls the exten
     assert.match(res.message, /not a regular file/);
 });
 
-test("F6-1/F6-3: a docs link that leaves the workspace creates nothing outside; a missing docs folder is created", async (t) => {
-    const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-vf-out-")));
+test("a docs link that leaves the workspace creates nothing outside; a missing docs folder is created", async (t) => {
+    const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-vf-out-")));
     temps.push(outside);
     const ws = workspace();
     try {
@@ -647,7 +647,7 @@ test("F6-1/F6-3: a docs link that leaves the workspace creates nothing outside; 
     assert.ok(existsSync(join(ws2, PROD_FILE)), "the view file is written at its default path");
 });
 
-test("C3-23: concurrent saves and publishes leave one consistent pair", async () => {
+test("concurrent saves and publishes leave one consistent pair", async () => {
     const ws = workspace();
     const h = await open(ws);
     await submit(h, "prod");
@@ -709,7 +709,7 @@ test("C3-23: concurrent saves and publishes leave one consistent pair", async ()
     assert.deepEqual(parseOnDisk(shared, PROD_FILE).view, a.instance.view, "A saved after B finished");
 });
 
-test("C3-24: responses stay bounded, quote little and never leak the sentinel", async () => {
+test("responses stay bounded, quote little and never leak the sentinel", async () => {
     const outputs = [];
     // Worst case: 50 hidden kinds of 63 characters, none in the graph, and 20 manifest diagnostics.
     const ws = workspace({ "docs/diagrams/demo-test.view.yaml": fixture("max-hidden-kinds") });
@@ -761,14 +761,14 @@ test("C3-24: responses stay bounded, quote little and never leak the sentinel", 
     for (const text of texts) for (const s of SENTINELS) assert.doesNotMatch(text, s);
 });
 
-test("C3-25: save_view is registered for the agent and allowed from the panel", () => {
+test("save_view is registered for the agent and allowed from the panel", () => {
     assert.ok(AGENT_ACTIONS.has("save_view") && PANEL_ACTIONS.has("save_view"));
     assert.ok(!PANEL_ACTIONS.has("submit_manifests"));
 });
 
 // --- Ownership and versions -----------------------------------------------------
 
-test("C3-30: a file owned by another release and profile is never loaded or overwritten", async () => {
+test("a file owned by another release and profile is never loaded or overwritten", async () => {
     const ws = workspace();
     const ab = await open(ws);
     await ab.call("submit_manifests", { contractPath: pairSubmission(ws, "a-b", "c") });
@@ -789,7 +789,7 @@ test("C3-30: a file owned by another release and profile is never loaded or over
     put(ws2, rel, read(ws, rel));
     const before2 = stamp(ws2, rel);
     assert.equal((await mid.call("save_view", { expectedRevision: 1 })).code, "VIEW_FILE_OWNER_MISMATCH");
-    // V1-2 (v4): the publish is refused before anything is written.
+    // The publish is refused before anything is written.
     const pub = await mid.call("publish_diagram", { expectedRevision: 1 });
     assert.equal(pub.ok, false);
     assert.equal(pub.code, "VIEW_FILE_OWNER_MISMATCH");
@@ -813,14 +813,14 @@ test("C3-30: a file owned by another release and profile is never loaded or over
         (err) => err.diagnostics[0].code === "VIEW_FILE_FIELD_INVALID" && err.diagnostics[0].pointer === "/diagram/release");
 });
 
-test("C3-31: a file from a newer version is never overwritten", async () => {
+test("a file from a newer version is never overwritten", async () => {
     const ws = workspace();
     const h = await open(ws);
     await submit(h, "prod");
     put(ws, PROD_FILE, fixture("schema-2"));
     const before = stamp(ws, PROD_FILE);
     assert.equal((await h.call("save_view", { expectedRevision: 1 })).code, "VIEW_FILE_SCHEMA_UNSUPPORTED");
-    // V1-3 (v4): the publish is refused, and neither the image nor the view file is written.
+    // The publish is refused, and neither the image nor the view file is written.
     const pub = await h.call("publish_diagram", { expectedRevision: 1 });
     assert.equal(pub.ok, false);
     assert.equal(pub.code, "VIEW_FILE_SCHEMA_UNSUPPORTED");
@@ -835,7 +835,7 @@ test("C3-31: a file from a newer version is never overwritten", async () => {
     assert.deepEqual(stamp(ws, PROD_FILE), before, "the extension neither deletes nor renames it");
 });
 
-test("C3-32: the panel state's viewFile has the documented fields and values", async () => {
+test("the panel state's viewFile has the documented fields and values", async () => {
     const fields = ["path", "source", "exists", "last", "problem", "unsaved"];
     const ws = workspace({ [PROD_FILE]: fixture("valid-lr-hidden") });
     const fresh = await open(workspace());
@@ -874,9 +874,9 @@ test("C3-32: the panel state's viewFile has the documented fields and values", a
     assert.equal(viewFilePath(PROD), PROD_FILE);
 });
 
-// --- v4: the overwrite guard (P2-1, P2-2) ------------------------------------------
+// --- The overwrite guard ---------------------------------------------------------
 
-test("V1-1: a publish that would replace another pair's image is refused before anything is written", async () => {
+test("a publish that would replace another pair's image is refused before anything is written", async () => {
     const ws = workspace();
     const a = await open(ws);
     const b = await open(ws);
@@ -943,8 +943,8 @@ test("an existing image whose view file names this release and profile is replac
     assert.equal(sha256(read(ws, "docs/diagrams/checkout-prod.svg")), pub.svgSha256);
 });
 
-test("V1-4/V1-5: a protected view file also refuses a custom target and leaves the docs page alone", async () => {
-    const docs = "# Architecture\n\n<!-- helm-architecture:checkout-prod:start -->\nold\n<!-- helm-architecture:checkout-prod:end -->\n";
+test("a protected view file also refuses a custom target and leaves the docs page alone", async () => {
+    const docs = "# Architecture\n\n<!-- cloud-architecture-designer:checkout-prod:start -->\nold\n<!-- cloud-architecture-designer:checkout-prod:end -->\n";
     const ws = workspace({ "docs/architecture.md": docs });
     const h = await open(ws);
     await submit(h, "prod");
@@ -957,7 +957,7 @@ test("V1-4/V1-5: a protected view file also refuses a custom target and leaves t
     assert.deepEqual(stamp(ws, "docs/architecture.md"), before.docs);
 });
 
-test("V2-1/V2-2: an oversized or unreadable view file is left alone", async (t) => {
+test("an oversized or unreadable view file is left alone", async (t) => {
     const ws = workspace();
     const h = await open(ws);
     await submit(h, "prod");
@@ -985,7 +985,7 @@ test("V2-1/V2-2: an oversized or unreadable view file is left alone", async (t) 
     assert.ok(read(ws, PROD_FILE).equals(fixture("valid-lr-hidden")));
 });
 
-test("V2-3: a newer version is recognized even where the strict parser fails (the review's bypass)", async () => {
+test("a newer version is recognized even where the strict parser fails", async () => {
     const files = {
         "anchor and alias": "schemaVersion: 2\nbase: &b {direction: LR}\nview: *b\n",
         "broken YAML": "schemaVersion: 3\nview: [broken\n",
@@ -1005,7 +1005,7 @@ test("V2-3: a newer version is recognized even where the strict parser fails (th
     }
 });
 
-test("V2-4/V2-5: the owner is read from damaged files too; damaged files without evidence stay replaceable", () => {
+test("the owner is read from damaged files too; damaged files without evidence stay replaceable", () => {
     const check = (content) => assertReplaceable(Buffer.from(content), { path: PROD_FILE, owner: PROD });
     const owner = (err) => err.code === "VIEW_FILE_OWNER_MISMATCH";
     assert.throws(() => check("schemaVersion: 1\ndiagram:\n  release: other\n  profile: prod\nview: [broken\n"), owner);
@@ -1014,7 +1014,7 @@ test("V2-4/V2-5: the owner is read from damaged files too; damaged files without
     assert.throws(() => check("schemaVersion: 1\ndiagram: checkout\nview: {}\n"), owner, "a diagram that is not a mapping");
     assert.throws(() => check("diagram:\n  release: checkout\n  profile: prod\n  release: other\nview: {}\n"), owner, "a repeated release");
 
-    // Replaceable, as in 1.1.0.
+    // Replaceable.
     for (const content of [
         "view: [broken\n",
         "# just a comment\n",
@@ -1028,7 +1028,7 @@ test("V2-4/V2-5: the owner is read from damaged files too; damaged files without
     assert.throws(() => check(fixture("schema-2").toString()), (err) => err.code === "VIEW_FILE_SCHEMA_UNSUPPORTED");
 });
 
-test("V2-6: a view file that changes between the guard and the rename is never overwritten", async () => {
+test("a view file that changes between the guard and the rename is never overwritten", async () => {
     const ws = workspace();
     const h = await open(ws);
     await submit(h, "prod");

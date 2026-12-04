@@ -1,6 +1,5 @@
-// Extension: helm-architecture
+// Extension: cloud-architecture-designer
 // Render-only Copilot canvas for agent-rendered Kubernetes manifests.
-// See Helm-Canvas-Specification-v2.md and -v3.md. Release 1.1.1.
 //
 // stdout carries the JSON-RPC connection to Copilot: never write to it.
 
@@ -10,7 +9,7 @@ import { createCanvasOptions } from "./lib/canvas.mjs";
 const { options, closeAll, attachSession } = createCanvasOptions();
 
 const session = await joinSession({ canvases: [createCanvas(options)] });
-// The only place the real Copilot session reaches the canvas: direct send (spec SEC-4, SEC-6).
+// The only place the real Copilot session reaches the canvas: direct send.
 attachSession(session);
 
 // Copilot sends SIGTERM and follows with SIGKILL after 5 s, so teardown must be quick.

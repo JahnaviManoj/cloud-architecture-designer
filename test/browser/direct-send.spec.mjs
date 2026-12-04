@@ -1,6 +1,6 @@
-// Stage 19: Send to Copilot in a real browser.
-//   - no Send button without a session; Copy keeps working (SEC-5)
-//   - Queued, then Sent once Copilot picks the message up (ASK-7, D12)
+// Send to Copilot in a real browser.
+//   - no Send button without a session; Copy keeps working
+//   - Queued, then Sent once Copilot picks the message up
 //   - Failed offers Copy and an explicit Send again; an unknown delivery is never resent
 //   - Copilot asking for input in chat is shown
 // The harness's pretend session (test/fake-session.mjs) stands in for Copilot.
@@ -37,7 +37,7 @@ async function ask(page, text = "Why doesn't this select any pods?") {
     await composer(page).getByRole("textbox").fill(text);
 }
 
-test("SEC-5: without a Copilot session there is no Send button, and Copy works", async ({ page }) => {
+test("without a Copilot session there is no Send button, and Copy works", async ({ page }) => {
     await openProd(page, { session: "none" });
     await ask(page);
     await expect(composer(page).getByRole("button", { name: "Send to Copilot" })).toBeHidden();
@@ -46,7 +46,7 @@ test("SEC-5: without a Copilot session there is no Send button, and Copy works",
     expect((await fakeSession.sent()).sent).toEqual([]);
 });
 
-test("D12: Send shows Queued until Copilot picks the message up, then Sent", async ({ page }) => {
+test("Send shows Queued until Copilot picks the message up, then Sent", async ({ page }) => {
     await openProd(page);
     await ask(page);
     await composer(page).getByRole("button", { name: "Send to Copilot" }).click();

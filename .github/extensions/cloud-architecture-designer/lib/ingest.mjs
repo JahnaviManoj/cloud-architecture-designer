@@ -69,7 +69,7 @@ export const newRenderId = () => "r-" + randomBytes(8).toString("hex");
  */
 /**
  * Steps 1 and 2: reads and validates the contract. Synchronous, and changes nothing,
- * so a caller can check the provenance before a submission starts (ACT-5).
+ * so a caller can check the provenance before a submission starts.
  * Throws CodedError on failure.
  */
 export function readSubmissionContract({ workspaceRoot, input, limits = DEFAULT_LIMITS }) {
@@ -109,8 +109,7 @@ export async function ingestSubmission({
     });
     const { graph } = parsed;
 
-    // contract.notices: an ignored retired field, such as a manifestSha256 from a v2-era contract.
-    const diagnostics = sortDiagnostics([...contract.notices, ...parsed.diagnostics, ...graph.diagnostics]);
+    const diagnostics = sortDiagnostics([...parsed.diagnostics, ...graph.diagnostics]);
     return {
         renderId,
         receivedAt: now().toISOString(),

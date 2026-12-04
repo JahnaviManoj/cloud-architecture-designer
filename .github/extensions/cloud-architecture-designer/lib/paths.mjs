@@ -102,7 +102,7 @@ export function resolveRelative(root, baseDir, value, field) {
     if (/^[\\/]/.test(value) || /^[A-Za-z]:/.test(value) || /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value) || isAbsolute(value)) {
         throw new CodedError("INVALID_INPUT", `${field} must be relative, not absolute: ${safeText(value)}`, {
             hint: field === "contractPath"
-                ? "Pass the contract path relative to the workspace root, e.g. .cache/helm-architecture/<run>/contract.json."
+                ? "Pass the contract path relative to the workspace root, e.g. .cache/cloud-architecture-designer/<run>/contract.json."
                 : "Make manifestPath relative to the contract file's directory, e.g. manifests.yaml.",
         });
     }
@@ -110,7 +110,7 @@ export function resolveRelative(root, baseDir, value, field) {
     const target = resolve(baseDir, ...segments);
     if (!isInside(root, target)) {
         throw new CodedError("PATH_OUTSIDE_WORKSPACE", `${field} resolves outside the workspace: ${safeText(value)}`, {
-            hint: "Write the contract and manifest inside the workspace, e.g. under .cache/helm-architecture/.",
+            hint: "Write the contract and manifest inside the workspace, e.g. under .cache/cloud-architecture-designer/.",
         });
     }
     return target;

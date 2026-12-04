@@ -1,4 +1,4 @@
-// Stage 20: the before/after workflow in a real browser (spec LIFE-1 to LIFE-5, ACT-6, REV-5, REV-6, REV-8).
+// The before/after workflow in a real browser.
 //   - the "Potentially stale" badge, set by a change request and cleared only by its working-tree render
 //   - the captured commit, the automatic comparison and its coverage, under "Verified by the canvas"
 //   - Copilot's own reports only under "Reported by Copilot"
@@ -117,9 +117,9 @@ async function tabTo(page, name) {
     throw new Error(`Tab never reached ${name}`);
 }
 
-// --- Stale marker (LIFE-4) ------------------------------------------------------------
+// --- Stale marker ------------------------------------------------------------
 
-test("LIFE-4: the Potentially stale badge appears after Copy and disappears after the working-tree render", async ({ page }) => {
+test("the Potentially stale badge appears after Copy and disappears after the working-tree render", async ({ page }) => {
     const { ws, associated } = await setup(page);
     await expect(badge(page)).toBeHidden();
     await copyChange(page);
@@ -129,7 +129,7 @@ test("LIFE-4: the Potentially stale badge appears after Copy and disappears afte
     await expect(verified(page)).toContainText("Working tree received");
 });
 
-test("ACT-5: an unrelated render (no requestId) leaves the Potentially stale badge in place", async ({ page }) => {
+test("an unrelated render (no requestId) leaves the Potentially stale badge in place", async ({ page }) => {
     const { ws, canvas } = await setup(page);
     await copyChange(page);
     const res = await canvas.submit(variant(ws, "prod", "unrelated"));
@@ -138,15 +138,15 @@ test("ACT-5: an unrelated render (no requestId) leaves the Potentially stale bad
     await expect(badge(page)).toBeVisible();
 });
 
-// --- Verified by the canvas, reported by Copilot (LIFE-1, REV-5, REV-6, REV-8) ------------------
+// --- Verified by the canvas, reported by Copilot ------------------
 
-test("LIFE-1: the request shows the captured commit ID", async ({ page }) => {
+test("the request shows the captured commit ID", async ({ page }) => {
     const { head } = await setup(page);
     await copyChange(page);
     await expect(verified(page)).toContainText(`Last commit: ${head.slice(0, 7)}`);
 });
 
-test("REV-5: the automatic comparison appears under Verified by the canvas, with the coverage text", async ({ page }) => {
+test("the automatic comparison appears under Verified by the canvas, with the coverage text", async ({ page }) => {
     const { ws, head, associated } = await setup(page);
     await copyChange(page);
     await associated(variant(ws, "prod-broken-selector", "base", { sourceRevision: head }), "baseline");
@@ -158,7 +158,7 @@ test("REV-5: the automatic comparison appears under Verified by the canvas, with
     await expect(verified(page)).not.toContainText(/identical/i);
 });
 
-test("REV-8: a Copilot report appears only under Reported by Copilot", async ({ page }) => {
+test("a Copilot report appears only under Reported by Copilot", async ({ page }) => {
     const { canvas, state } = await setup(page);
     await copyChange(page);
     await expect(reported(page)).toContainText("Nothing reported yet.");
@@ -169,9 +169,9 @@ test("REV-8: a Copilot report appears only under Reported by Copilot", async ({ 
     await expect(verified(page)).not.toContainText("finished");
 });
 
-// --- Which diagram is shown (ACT-6, LIFE-2) ------------------------------------------------------
+// --- Which diagram is shown ------------------------------------------------------
 
-test("ACT-6: an associated baseline without Secret checkout leaves the diagram and the composer as they were", async ({ page }) => {
+test("an associated baseline without Secret checkout leaves the diagram and the composer as they were", async ({ page }) => {
     const { ws, head, associated, state } = await setup(page);
     await copyChange(page, "Secret checkout");
     await openComposer(page, "Secret checkout", "Ask Copilot", "Is this mounted?");
@@ -185,7 +185,7 @@ test("ACT-6: an associated baseline without Secret checkout leaves the diagram a
     await expect(composer(page)).not.toContainText("The diagram now shows another render");
 });
 
-test("LIFE-2: after an unassociated render drops Secret checkout, Show the request's render again brings it back (keyboard only)", async ({ page }) => {
+test("after an unassociated render drops Secret checkout, Show the request's render again brings it back (keyboard only)", async ({ page }) => {
     const { canvas, prod } = await setup(page);
     await openComposer(page, "Secret checkout");
     const other = await canvas.submit("r/prod-missing-secret/contract.json");
@@ -206,7 +206,7 @@ test("LIFE-2: after an unassociated render drops Secret checkout, Show the reque
     await expect(composer(page).getByRole("textbox")).toHaveValue("What does this do?");
 });
 
-test("LIFE-2: once the request's render is evicted, the composer asks for a new selection and Copy and Send are disabled", async ({ page }) => {
+test("once the request's render is evicted, the composer asks for a new selection and Copy and Send are disabled", async ({ page }) => {
     const { ws, canvas } = await setup(page, { session: "fake" });
     await openComposer(page, "Service checkout");
     await expect(composer(page).getByRole("button", { name: "Send to Copilot" })).toBeEnabled();

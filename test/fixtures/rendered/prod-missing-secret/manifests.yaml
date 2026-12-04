@@ -5,7 +5,7 @@ kind: ConfigMap
 metadata:
   name: fixture-info
 data:
-  note: "Synthetic fixture for the Helm Architecture canvas."
+  note: "Synthetic fixture for the Cloud Architecture Designer canvas."
 
 ---
 # Source: checkout/templates/service.yaml
@@ -30,7 +30,7 @@ metadata:
   name: checkout
   annotations:
     # Arbitrary annotations must not enter the retained graph.
-    fixture.helm-architecture/note: "HELM_ARCH_SENTINEL_9f2c41"
+    fixture.cloud-architecture-designer/note: "HELM_ARCH_SENTINEL_9f2c41"
 spec:
   replicas: 3
   selector:

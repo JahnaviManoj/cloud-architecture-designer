@@ -1,9 +1,9 @@
-// Stage 19 tests: sending a canvas request straight to Copilot chat.
-//   - the session sits behind an adapter; only code passes a session in (SEC-6)
-//   - send states: sending, queued, sent, failed, delivery_unknown (ASK-7, D12)
+// Sending a canvas request straight to Copilot chat.
+//   - the session sits behind an adapter; only code passes a session in
+//   - send states: sending, queued, sent, failed, delivery_unknown
 //   - events only count for our own message ID; subagent events are ignored
-//   - never resent automatically; at most 10 sends a minute, shared (SEC-8, D11)
-//   - the prompt is exactly the fixed chat text (ASK-5); no authorization claims (SEC-3)
+//   - never resent automatically; at most 10 sends a minute, shared
+//   - the prompt is exactly the fixed chat text; no authorization claims
 // A FakeSession stands in for Copilot. Run with `npm test`.
 
 import { test, after } from "node:test";
@@ -13,10 +13,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
-import { chatText } from "../.github/extensions/helm-architecture/lib/requests.mjs";
-import { createSessionAdapter } from "../.github/extensions/helm-architecture/lib/session-adapter.mjs";
+import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
+import { PANEL_ACTIONS } from "../.github/extensions/cloud-architecture-designer/lib/actions.mjs";
+import { chatText } from "../.github/extensions/cloud-architecture-designer/lib/requests.mjs";
+import { createSessionAdapter } from "../.github/extensions/cloud-architecture-designer/lib/session-adapter.mjs";
 import { FakeSession } from "./fake-session.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -32,7 +32,7 @@ after(async () => {
 });
 
 function workspace() {
-    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-send-")));
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-send-")));
     temps.push(dir);
     cpSync(join(ROOT, "test", "fixtures", "rendered"), join(dir, "r"), { recursive: true });
     return dir;
@@ -83,7 +83,7 @@ test("request_agent is panel-only and not registered for the agent", () => {
     assert.ok(!c.options.actions.some((a) => a.name === "request_agent"), "an agent cannot send a user message");
 });
 
-test("SEC-5: without a session, nothing is sent and copying still works", async () => {
+test("without a session, nothing is sent and copying still works", async () => {
     const { c } = canvasWith();
     const h = await open(c);
     assert.equal(h.instance.snapshot().directSend.available, false);
@@ -93,7 +93,7 @@ test("SEC-5: without a session, nothing is sent and copying still works", async 
     assert.equal(res.code, "DIRECT_SEND_UNAVAILABLE");
 });
 
-test("SEC-4: a session without send() and on() makes direct send unavailable", async () => {
+test("a session without send() and on() makes direct send unavailable", async () => {
     assert.equal(createSessionAdapter({}), null);
     assert.equal(createSessionAdapter({ send: async () => "m-1" }), null);
     assert.equal(createSessionAdapter(null), null);
@@ -102,9 +102,9 @@ test("SEC-4: a session without send() and on() makes direct send unavailable", a
     assert.equal(h.instance.snapshot().directSend.available, false);
 });
 
-test("SEC-6: environment variables can never turn sending on", async () => {
+test("environment variables can never turn sending on", async () => {
     const saved = { ...process.env };
-    Object.assign(process.env, { HELM_ARCH_DIRECT_SEND: "1", COPILOT_SESSION: "fake", DIRECT_SEND: "true" });
+    Object.assign(process.env, { CLOUD_ARCH_DIRECT_SEND: "1", COPILOT_SESSION: "fake", DIRECT_SEND: "true" });
     try {
         const { c } = canvasWith();
         const h = await open(c);
@@ -118,7 +118,7 @@ test("SEC-6: environment variables can never turn sending on", async () => {
 
 // --- Send states -------------------------------------------------------------------
 
-test("ASK-5: the prompt sent is exactly the fixed chat text, queued with mode enqueue", async () => {
+test("the prompt sent is exactly the fixed chat text, queued with mode enqueue", async () => {
     const fake = new FakeSession();
     const { c } = canvasWith({ session: fake });
     const h = await open(c);
@@ -130,7 +130,7 @@ test("ASK-5: the prompt sent is exactly the fixed chat text, queued with mode en
     assert.equal(fake.sent[0].prompt, created.chatText);
 });
 
-test("D12: a returned message ID means queued; Copilot's user.message for it means sent", async () => {
+test("a returned message ID means queued; Copilot's user.message for it means sent", async () => {
     const fake = new FakeSession();
     const { c } = canvasWith({ session: fake });
     const h = await open(c);
@@ -293,7 +293,7 @@ test("a closed session leaves pending sends unknown; a new session starts clean"
 
 // --- Limits and guards ---------------------------------------------------------------
 
-test("SEC-8: the 11th send within a minute is refused; it is allowed again a minute later", async () => {
+test("the 11th send within a minute is refused; it is allowed again a minute later", async () => {
     const fake = new FakeSession();
     const { c, advance } = canvasWith({ session: fake });
     const h = await open(c);
@@ -311,7 +311,7 @@ test("SEC-8: the 11th send within a minute is refused; it is allowed again a min
     assert.equal(fake.sent.length, 11);
 });
 
-test("D11: the limit is shared by every canvas panel of the extension", async () => {
+test("the limit is shared by every canvas panel of the extension", async () => {
     const fake = new FakeSession();
     const { c } = canvasWith({ session: fake });
     const a = await open(c);
@@ -344,7 +344,7 @@ test("request_agent refuses dismissed requests and evicted targets without sendi
     assert.equal(fake.sent.length, 0);
 });
 
-test("SEC-3: no response or state claims that anyone authorized anything", async () => {
+test("no response or state claims that anyone authorized anything", async () => {
     const fake = new FakeSession();
     const { c } = canvasWith({ session: fake });
     const h = await open(c);

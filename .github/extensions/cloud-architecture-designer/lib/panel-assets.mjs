@@ -37,8 +37,8 @@ export function loadPanelAssets(dir = PANEL_DIR) {
     }
     if (missing.length) {
         throw new CodedError("PANEL_ASSETS_MISSING",
-            `The Helm Architecture canvas cannot open: ${missing.join(", ")} could not be read. `
-            + "Reinstall the extension so that panel/ sits next to lib/ in .github/extensions/helm-architecture/, then reload extensions.");
+            `The Cloud Architecture Designer canvas cannot open: ${missing.join(", ")} could not be read. `
+            + "Reinstall the extension so that panel/ sits next to lib/ in .github/extensions/cloud-architecture-designer/, then reload extensions.");
     }
     return assets;
 }

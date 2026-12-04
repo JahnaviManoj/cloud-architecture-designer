@@ -1,14 +1,14 @@
 {
-  "name": "helm-architecture-dev",
+  "name": "cloud-architecture-designer-dev",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Development tree for the Helm Architecture Copilot canvas.",
+  "description": "Development tree for the Cloud Architecture Designer Copilot canvas.",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "setup": "npm ci --prefix .github/extensions/helm-architecture",
+    "setup": "npm ci --prefix .github/extensions/cloud-architecture-designer",
     "test": "node --test \"test/**/*.test.mjs\"",
     "test:browser": "playwright test",
     "test:browser:install": "playwright install chromium webkit"

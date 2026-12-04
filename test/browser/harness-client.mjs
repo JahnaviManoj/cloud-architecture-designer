@@ -52,7 +52,7 @@ export const fakeSession = {
 const temps = [];
 /** A temporary workspace with copies of the rendered fixtures under r/<case>/ and optional extra files. */
 export function tempWorkspace(files = {}) {
-    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-pw-")));
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-pw-")));
     temps.push(ws);
     cpSync(join(ROOT, "test", "fixtures", "rendered"), join(ws, "r"), { recursive: true });
     for (const [rel, text] of Object.entries(files)) {

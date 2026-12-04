@@ -1,4 +1,4 @@
-// Stage 16 smoke test: the real panel in a real browser, driven through the
+// Smoke test: the real panel in a real browser, driven through the
 // test harness exactly as Copilot would drive it. If this fails, the browser
 // test setup is broken, not a feature.
 
@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { openCanvas } from "./harness-client.mjs";
 
 const PANEL_WIDTH = 420;
-const VERSION = JSON.parse(readFileSync(new URL("../../.github/extensions/helm-architecture/package.json", import.meta.url), "utf8")).version;
+const VERSION = JSON.parse(readFileSync(new URL("../../.github/extensions/cloud-architecture-designer/package.json", import.meta.url), "utf8")).version;
 
 const opened = [];
 test.afterEach(() => Promise.all(opened.splice(0).map((c) => c.close())));
@@ -24,8 +24,8 @@ test("the panel loads and waits for a render", async ({ page }) => {
     await open(page);
     // #status is the panel's role="status" live region.
     await expect(page.locator("#status")).toHaveText("Waiting for a render.");
-    await expect(page.getByRole("heading", { name: "Helm Architecture", level: 1 })).toBeVisible();
-    // The release from the extension's package.json (stage 21).
+    await expect(page.getByRole("heading", { name: "Cloud Architecture Designer", level: 1 })).toBeVisible();
+    // The release from the extension's package.json.
     await expect(page.locator("#version")).toHaveText(`Version ${VERSION}`);
 });
 

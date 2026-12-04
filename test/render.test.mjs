@@ -1,10 +1,10 @@
-// Stage 2 tests: relationships and evidence, graph diagnostics, the view
+// Relationships and evidence, graph diagnostics, the view
 // projection, diagram assembly, SVG safety and determinism.
 // Run with `npm test`. No Copilot host, Helm or network is required.
 //
 // The reference SVG (test/reference/prod.svg) is the accepted render of the
 // prod fixture. After an intended visual change, regenerate it with
-//   UPDATE_REFERENCE=1 node --test test/stage2.test.mjs
+//   UPDATE_REFERENCE=1 node --test test/render.test.mjs
 // and review the new image before committing it.
 
 import { test, after } from "node:test";
@@ -14,12 +14,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { DEFAULT_LIMITS } from "../.github/extensions/helm-architecture/lib/ingest.mjs";
-import { edgeId } from "../.github/extensions/helm-architecture/lib/graph.mjs";
-import { DEFAULT_VIEW, normalizeView, projectView } from "../.github/extensions/helm-architecture/lib/view.mjs";
-import { wrapName } from "../.github/extensions/helm-architecture/lib/diagram.mjs";
-import { findSvgProblems } from "../.github/extensions/helm-architecture/lib/svg-safety.mjs";
+import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
+import { DEFAULT_LIMITS } from "../.github/extensions/cloud-architecture-designer/lib/ingest.mjs";
+import { edgeId } from "../.github/extensions/cloud-architecture-designer/lib/graph.mjs";
+import { DEFAULT_VIEW, normalizeView, projectView } from "../.github/extensions/cloud-architecture-designer/lib/view.mjs";
+import { wrapName } from "../.github/extensions/cloud-architecture-designer/lib/diagram.mjs";
+import { findSvgProblems } from "../.github/extensions/cloud-architecture-designer/lib/svg-safety.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = "test/fixtures";
@@ -373,7 +373,7 @@ test("SVG safety: allowlist, fragment IDs and finite numbers", () => {
 });
 
 test("every bundled icon passes the allowlist and records its origin and license", () => {
-    const registry = JSON.parse(readFileSync(join(ROOT, ".github/extensions/helm-architecture/assets/icons/registry.json"), "utf8"));
+    const registry = JSON.parse(readFileSync(join(ROOT, ".github/extensions/cloud-architecture-designer/assets/icons/registry.json"), "utf8"));
     const kinds = Object.keys(registry.icons);
     for (const k of ["Ingress", "Service", "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Pod", "ConfigMap", "Secret", "PersistentVolumeClaim"]) {
         assert.ok(kinds.includes(k), `${k} has an icon`);
@@ -381,9 +381,9 @@ test("every bundled icon passes the allowlist and records its origin and license
     for (const [kind, entry] of Object.entries(registry.icons)) {
         assert.ok(entry.origin && entry.license, kind);
         if (kind !== "generic") assert.match(entry.license, /^Apache-2\.0/);
-        const text = readFileSync(join(ROOT, ".github/extensions/helm-architecture/assets/icons", entry.file), "utf8");
+        const text = readFileSync(join(ROOT, ".github/extensions/cloud-architecture-designer/assets/icons", entry.file), "utf8");
         const inner = /<svg\b[^>]*>([\s\S]*)<\/svg>/.exec(text)[1];
         assert.deepEqual(findSvgProblems(inner, { fragment: true }), [], entry.file);
     }
-    assert.ok(existsSync(join(ROOT, ".github/extensions/helm-architecture/assets/icons/LICENSE-kubernetes-community.txt")));
+    assert.ok(existsSync(join(ROOT, ".github/extensions/cloud-architecture-designer/assets/icons/LICENSE-kubernetes-community.txt")));
 });

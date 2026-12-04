@@ -166,7 +166,7 @@ $("copy-prompt").addEventListener("click", async () => {
 
 const LINE_TEXT = { solid: "Solid line", dashed: "Dashed line", dotted: "Dotted line" };
 
-/** LIFE-4: shown while a change or refresh request waits for its working-tree render. */
+/** Shown while a change or refresh request waits for its working-tree render. */
 function renderStaleBadge(s) {
     const waiting = (s.requests ?? []).filter((r) => r.lifecycle?.stale);
     const badge = $("stale-badge");
@@ -492,7 +492,7 @@ function elementTitle(d) {
 
 /**
  * Rebuilds `container` with `rebuild` and, when keyboard focus was on one of
- * its item buttons, puts the focus back on the same item (INT-2).
+ * its item buttons, puts the focus back on the same item.
  */
 function keepFocus(container, rebuild) {
     const active = document.activeElement;
@@ -511,8 +511,8 @@ $("clear-selection").addEventListener("click", () => act("clear_selection", {}))
 //
 // The draft lives only in this panel. Its target is frozen when the composer
 // opens: later selection changes, including Copilot's inspections, never move
-// it (ASK-2, ASK-3). Redraws only update the composer's text and buttons; the
-// text box itself is never rebuilt, so typing, the caret and focus survive (INT-2).
+// it. Redraws only update the composer's text and buttons; the
+// text box itself is never rebuilt, so typing, the caret and focus survive.
 // The request is created on the server only when the user copies it.
 
 const MAX_REQUEST_TEXT_BYTES = 4096;
@@ -587,7 +587,7 @@ function renderComposer(s) {
     if (moved) $("composer-retarget-text").textContent = `The outline selection is now ${elementTitle(sel.detail)}. `;
 
     const stale = !retainedIds(s).has(draft.renderId);
-    // LIFE-2: the shown render changed under the draft. The target stays; the user can go back to its render.
+    // The shown render changed under the draft. The target stays; the user can go back to its render.
     const elsewhere = !stale && Boolean(s?.renderId) && draft.renderId !== s.renderId;
     $("composer-elsewhere").hidden = !elsewhere;
     $("composer-elsewhere-text").textContent = elsewhere
@@ -603,7 +603,7 @@ function renderComposer(s) {
             : "";
     $("composer-problem").hidden = !problem;
     $("composer-problem").textContent = problem;
-    // Send appears only when this Copilot session can receive messages; Copy always stays (SEC-5).
+    // Send appears only when this Copilot session can receive messages; Copy always stays.
     $("composer-send").hidden = !s?.directSend?.available;
     updateCount(Boolean(problem));
 }
@@ -698,7 +698,7 @@ async function copyRequest() {
     }
 }
 
-// --- The before/after workflow (stage 20) ---------------------------------------------------
+// --- The before/after workflow ---------------------------------------------------------------
 
 const UNAVAILABLE_TEXT = {
     no_workspace: "there is no workspace folder",
@@ -734,7 +734,7 @@ async function showRequestRender(renderId, elementId, requestId = null) {
     return res;
 }
 
-/** The comparison the canvas ran itself (LIFE-5, REV-5, REV-6). */
+/** The comparison the canvas ran itself. */
 function comparisonParts(c) {
     const t = c.totals;
     const parts = [el("h5", { text: COMPARISON_TITLE[c.label] ?? c.label })];
@@ -753,7 +753,7 @@ function comparisonParts(c) {
     return parts;
 }
 
-/** What the canvas itself received and checked for a change or refresh request (REV-8, VER-1 to VER-3). */
+/** What the canvas itself received and checked for a change or refresh request. */
 function verifiedBox(r, s) {
     const life = r.lifecycle;
     const box = el("div", { className: "box verified", attrs: { role: "group", "aria-labelledby": `verified-${r.requestId}` } });

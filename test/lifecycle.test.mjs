@@ -1,9 +1,9 @@
-// Stage 20 tests: the before/after workflow (spec LIFE-1 to LIFE-6, ACT-5, ACT-6, REV-2, REV-5, REV-6).
+// The before/after workflow.
 //   - submissions tied to a request with requestId + role (baseline or working_tree), checked before ingestion
 //   - the "potentially stale" marker, cleared only by a working-tree render for that request or by dismissal
-//   - the baseline commit captured with git, HEAD changes, and "Use the new commit as baseline" (D8)
-//   - the automatic last-commit comparison, its coverage, and "inconclusive" when the renders differ (LIFE-3)
-//   - an associated baseline kept but not shown, and show_render to go back to a request's render (D7, D9)
+//   - the baseline commit captured with git, HEAD changes, and "Use the new commit as baseline"
+//   - the automatic last-commit comparison, its coverage, and "inconclusive" when the renders differ
+//   - an associated baseline kept but not shown, and show_render to go back to a request's render
 // Uses real git in temporary repositories. Run with `npm test`. No Copilot host, Helm, browser or network is required.
 
 import { test, after } from "node:test";
@@ -15,11 +15,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
-import { MAX_SNAPSHOTS } from "../.github/extensions/helm-architecture/lib/instance.mjs";
-import { edgeId } from "../.github/extensions/helm-architecture/lib/graph.mjs";
-import { COVERAGE_TEXT } from "../.github/extensions/helm-architecture/lib/lifecycle.mjs";
+import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
+import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/cloud-architecture-designer/lib/actions.mjs";
+import { MAX_SNAPSHOTS } from "../.github/extensions/cloud-architecture-designer/lib/instance.mjs";
+import { edgeId } from "../.github/extensions/cloud-architecture-designer/lib/graph.mjs";
+import { COVERAGE_TEXT } from "../.github/extensions/cloud-architecture-designer/lib/lifecycle.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SENTINELS = [/HELM_ARCH_SENTINEL_9f2c41/, /SEVMTV9BUkNIX1NFTlRJTkVMXzlmMmM0MQ/];
@@ -43,7 +43,7 @@ after(async () => {
 
 /** A temporary workspace with the rendered fixtures under r/<case>/. Not a git repository. */
 function workspace() {
-    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-life-")));
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-life-")));
     temps.push(dir);
     cpSync(join(ROOT, "test", "fixtures", "rendered"), join(dir, "r"), { recursive: true });
     return dir;
@@ -77,7 +77,7 @@ function commitMore(ws, name = "more.txt") {
 
 /**
  * Copies the rendered fixture `from` to r/<name>/, with the provenance changed by `provenance`.
- * The values files default to prod's, so renders of different fixtures were made "the same way" (LIFE-3).
+ * The values files default to prod's, so renders of different fixtures were made "the same way".
  */
 function variant(ws, from, name, provenance = {}) {
     const dst = join(ws, "r", name);
@@ -94,7 +94,7 @@ async function open(ws) {
     const c = createCanvasOptions();
     canvases.push(c);
     const instanceId = `life-${nextId++}`;
-    const ctx = { sessionId: "test", extensionId: "test", canvasId: "helm-architecture", instanceId, session: { workingDirectory: ws } };
+    const ctx = { sessionId: "test", extensionId: "test", canvasId: "cloud-architecture-designer", instanceId, session: { workingDirectory: ws } };
     const { url } = await c.options.open(ctx);
     const agent = (name, input) => {
         const action = c.options.actions.find((a) => a.name === name);
@@ -173,9 +173,9 @@ test("show_render and use_new_baseline are panel-only: the agent cannot call the
     assert.deepEqual(submit.inputSchema.required, ["contractPath"]);
 });
 
-// --- COMPAT-4 ------------------------------------------------------------------------
+// --- Compatibility -------------------------------------------------------------------
 
-test("COMPAT-4: submit_manifests with only contractPath returns exactly the fields it did before", async () => {
+test("submit_manifests with only contractPath returns exactly the fields it did before", async () => {
     const h = await open(workspace());
     const sub = ok(await h.submit("r/prod/contract.json"));
     assert.deepEqual(Object.keys(sub).sort(), [
@@ -184,7 +184,7 @@ test("COMPAT-4: submit_manifests with only contractPath returns exactly the fiel
     ]);
 });
 
-test("ACT-5: requestId without role, role without requestId, or an unknown role is INVALID_INPUT and changes nothing", async () => {
+test("requestId without role, role without requestId, or an unknown role is INVALID_INPUT and changes nothing", async () => {
     const h = await withChange();
     const before = await h.state();
     for (const extra of [{ requestId: h.requestId }, { role: "baseline" }, { requestId: h.requestId, role: "after" }, { requestId: "q-1", role: "baseline" }]) {
@@ -198,9 +198,9 @@ test("ACT-5: requestId without role, role without requestId, or an unknown role 
     assert.equal(now.retainedSnapshots, before.retainedSnapshots);
 });
 
-// --- Stale marker (LIFE-4) ----------------------------------------------------------------
+// --- Stale marker ----------------------------------------------------------------
 
-test("LIFE-4: stale after the request is made; still stale after a failed render and a baseline; fresh after its working tree", async () => {
+test("stale after the request is made; still stale after a failed render and a baseline; fresh after its working tree", async () => {
     const h = await withChange();
     assert.equal((await h.req()).lifecycle.stale, true, "creating a change request (to copy or send it) marks the diagram stale");
 
@@ -230,7 +230,7 @@ test("an ask request has no stale marker and no lifecycle; a refresh request is 
     assert.equal((await refresh.req()).lifecycle.stale, false);
 });
 
-test("ACT-5: an unrelated render (same release and profile, no requestId) keeps the marker, fills no slot, starts no comparison", async () => {
+test("an unrelated render (same release and profile, no requestId) keeps the marker, fills no slot, starts no comparison", async () => {
     const h = await withChange();
     ok(await h.submit(variant(h.ws, "prod", "unrelated")));
     const life = (await h.req()).lifecycle;
@@ -240,7 +240,7 @@ test("ACT-5: an unrelated render (same release and profile, no requestId) keeps 
     assert.equal(life.comparison, null);
 });
 
-test("ACT-5: a render naming a dismissed, unknown or question request is ASSOCIATION_REJECTED; nothing changes", async () => {
+test("a render naming a dismissed, unknown or question request is ASSOCIATION_REJECTED; nothing changes", async () => {
     const h = await withChange();
     const refresh = ok(await h.panel("create_request", { intent: "refresh", text: "", renderId: h.renderId, elementId: ID.deploy }));
     ok(await h.panel("dismiss_request", { requestId: refresh.requestId }));
@@ -261,7 +261,7 @@ test("ACT-5: a render naming a dismissed, unknown or question request is ASSOCIA
     assert.equal(now.retainedSnapshots, before.retainedSnapshots);
 });
 
-test("ACT-5: wrong role data is rejected before ingestion: baseline commit, working-tree revision, other profile", async () => {
+test("wrong role data is rejected before ingestion: baseline commit, working-tree revision, other profile", async () => {
     const h = await withChange();
     const before = await h.state();
     const cases = [
@@ -283,7 +283,7 @@ test("ACT-5: wrong role data is rejected before ingestion: baseline commit, work
     assert.equal((await h.req()).lifecycle.stale, true);
 });
 
-test("LIFE-4: Dismiss clears the stale marker and keeps the retained renders", async () => {
+test("Dismiss clears the stale marker and keeps the retained renders", async () => {
     const h = await withChange();
     ok(await baselineOf(h, variant(h.ws, "prod", "base", { sourceRevision: h.head })));
     const before = await h.state();
@@ -294,9 +294,9 @@ test("LIFE-4: Dismiss clears the stale marker and keeps the retained renders", a
     assert.equal(now.renderId, before.renderId);
 });
 
-// --- Baseline commit (LIFE-1, REV-2) --------------------------------------------------------
+// --- Baseline commit --------------------------------------------------------
 
-test("LIFE-1: the captured commit is git rev-parse HEAD, shown short; get_change_request names it", async () => {
+test("the captured commit is git rev-parse HEAD, shown short; get_change_request names it", async () => {
     const h = await withChange();
     const life = (await h.req()).lifecycle;
     assert.deepEqual(life.baseline, { status: "captured", commit: h.head, shortCommit: h.head.slice(0, 7), reason: null });
@@ -306,7 +306,7 @@ test("LIFE-1: the captured commit is git rev-parse HEAD, shown short; get_change
     assert.deepEqual(got.request.lifecycle.slots, { baseline: null, workingTree: null });
 });
 
-test("REV-2: no repository, or a repository without commits, gives 'unavailable' and no guess", async () => {
+test("no repository, or a repository without commits, gives 'unavailable' and no guess", async () => {
     const plain = await withChange({ git: false });
     const life = (await plain.req()).lifecycle;
     assert.equal(life.baseline.status, "unavailable");
@@ -322,7 +322,7 @@ test("REV-2: no repository, or a repository without commits, gives 'unavailable'
     assert.equal(req.lifecycle.baseline.reason, "no_commit");
 });
 
-test("REV-2: without a captured commit, any baseline is accepted and labeled a chosen baseline, never the last commit", async () => {
+test("without a captured commit, any baseline is accepted and labeled a chosen baseline, never the last commit", async () => {
     const h = await withChange({ git: false });
     ok(await baselineOf(h, variant(h.ws, "prod-broken-selector", "base", { sourceRevision: "v1.2.0" })));
     ok(await workingTreeOf(h, variant(h.ws, "prod", "wt")));
@@ -331,7 +331,7 @@ test("REV-2: without a captured commit, any baseline is accepted and labeled a c
     assert.equal(life.comparison.label, "chosen_baseline");
 });
 
-test("LIFE-1: a new commit after capture shows HEAD changed and keeps the captured commit", async () => {
+test("a new commit after capture shows HEAD changed and keeps the captured commit", async () => {
     const h = await withChange();
     const next = commitMore(h.ws);
     ok(await h.submit(variant(h.ws, "prod", "any")));
@@ -340,7 +340,7 @@ test("LIFE-1: a new commit after capture shows HEAD changed and keeps the captur
     assert.deepEqual(life.headChanged, { commit: next, shortCommit: next.slice(0, 7) });
 });
 
-test("D8: Use the new commit as baseline records it, empties the baseline slot, drops the comparison and offers a refresh", async () => {
+test("Use the new commit as baseline records it, empties the baseline slot, drops the comparison and offers a refresh", async () => {
     const h = await withChange();
     ok(await baselineOf(h, variant(h.ws, "prod-broken-selector", "base", { sourceRevision: h.head })));
     ok(await workingTreeOf(h, variant(h.ws, "prod", "wt")));
@@ -364,7 +364,7 @@ test("D8: Use the new commit as baseline records it, empties the baseline slot, 
     assert.equal((await h.req()).lifecycle.comparison.label, "last_commit");
 });
 
-test("ACT-5: a baseline parsed for the old commit does not fill the slot after Use the new commit as baseline", async () => {
+test("a baseline parsed for the old commit does not fill the slot after Use the new commit as baseline", async () => {
     const h = await withChange();
     // Hold the parse: it finishes only when the test says so. No production hook is needed.
     const jobs = h.instance.parseJobs;
@@ -398,9 +398,9 @@ test("ACT-5: a baseline parsed for the old commit does not fill the slot after U
     assert.equal(h.instance.snapshots.size, retainedBefore, "the rejected render is not retained");
 });
 
-// --- Comparison (LIFE-3, LIFE-5, REV-5, REV-6) -------------------------------------------------
+// --- Comparison -------------------------------------------------
 
-test("REV-5: an associated baseline and working tree start a last-commit comparison with the added relationship", async () => {
+test("an associated baseline and working tree start a last-commit comparison with the added relationship", async () => {
     const h = await withChange();
     const base = ok(await baselineOf(h, variant(h.ws, "prod-broken-selector", "base", { sourceRevision: h.head })));
     assert.equal((await h.req()).lifecycle.comparison, null, "one render alone is not compared");
@@ -427,7 +427,7 @@ test("a second working-tree render replaces the first, and the comparison is run
     assert.ok(life.comparison.changes.length > 0);
 });
 
-test("REV-6: an empty comparison states its coverage and never says identical", async () => {
+test("an empty comparison states its coverage and never says identical", async () => {
     const h = await withChange();
     ok(await baselineOf(h, variant(h.ws, "prod", "base", { sourceRevision: h.head })));
     ok(await workingTreeOf(h, variant(h.ws, "prod", "wt")));
@@ -438,7 +438,7 @@ test("REV-6: an empty comparison states its coverage and never says identical", 
     assert.doesNotMatch(JSON.stringify(cmp), /identical/i);
 });
 
-test("LIFE-3: renders made with a different values order are inconclusive, with the reason", async () => {
+test("renders made with a different values order are inconclusive, with the reason", async () => {
     const h = await withChange();
     ok(await baselineOf(h, variant(h.ws, "prod", "base", { sourceRevision: h.head })));
     ok(await workingTreeOf(h, variant(h.ws, "prod", "wt", { values: [...PROD_VALUES].reverse(), producerVersion: "v4.4.0" })));
@@ -448,9 +448,9 @@ test("LIFE-3: renders made with a different values order are inconclusive, with 
     assert.ok(cmp.inconclusive.every((d) => typeof d.message === "string" && d.message.length > 0));
 });
 
-// --- Which diagram is shown (LIFE-2, ACT-6, D7, D9) ----------------------------------------------
+// --- Which diagram is shown ----------------------------------------------
 
-test("ACT-6: an associated baseline is kept but not shown; diagram, revision, selection and the request stay", async () => {
+test("an associated baseline is kept but not shown; diagram, revision, selection and the request stay", async () => {
     const h = await withChange({ elementId: ID.secret });
     ok(await h.panel("inspect_graph", { renderId: h.renderId, id: ID.secret }));
     const before = await h.state();
@@ -470,7 +470,7 @@ test("ACT-6: an associated baseline is kept but not shown; diagram, revision, se
     assert.equal(got.request.target.active, true);
 });
 
-test("LIFE-2: an unassociated render that drops the target is shown; show_render brings the request's render back and selects it", async () => {
+test("an unassociated render that drops the target is shown; show_render brings the request's render back and selects it", async () => {
     const h = await withChange({ elementId: ID.secret });
     ok(await h.panel("inspect_graph", { renderId: h.renderId, id: ID.secret }));
     const other = ok(await h.submit("r/prod-missing-secret/contract.json"));
@@ -491,7 +491,7 @@ test("LIFE-2: an unassociated render that drops the target is shown; show_render
     assert.equal(unknown.code, "TARGET_STALE");
 });
 
-test("LIFE-2: once the request's render is evicted, it cannot be shown, copied or sent, and the baseline is reported missing", async () => {
+test("once the request's render is evicted, it cannot be shown, copied or sent, and the baseline is reported missing", async () => {
     const h = await withChange({ elementId: ID.secret });
     ok(await baselineOf(h, variant(h.ws, "prod", "base", { sourceRevision: h.head })));
     const path = variant(h.ws, "prod", "filler");
@@ -507,7 +507,7 @@ test("LIFE-2: once the request's render is evicted, it cannot be shown, copied o
     assert.match(life.followUpText, new RegExp(h.requestId));
 });
 
-test("D9: show_render keeps the current view, even when the saved view file says otherwise", async () => {
+test("show_render keeps the current view, even when the saved view file says otherwise", async () => {
     const { ws } = gitWorkspace();
     const h = await open(ws);
     const prod = ok(await h.submit("r/prod/contract.json"));
@@ -536,7 +536,7 @@ test("show_render of the render already shown changes nothing but the selection"
 
 // --- Data hygiene ----------------------------------------------------------------------------
 
-test("DATA-3: sentinels stay out of the association responses, the comparison and state.json", async () => {
+test("sentinels stay out of the association responses, the comparison and state.json", async () => {
     const h = await withChange({ elementId: ID.secret });
     const responses = [
         ok(await baselineOf(h, variant(h.ws, "prod-broken-selector", "base", { sourceRevision: h.head }))),

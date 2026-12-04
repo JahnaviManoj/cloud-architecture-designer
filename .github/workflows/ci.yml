@@ -1,4 +1,4 @@
-# Continuous integration for the Helm Architecture canvas.
+# Continuous integration for the Cloud Architecture Designer canvas.
 #
 #   unit   the core tests (npm test) on Linux and Windows, Node.js 24 and 26.
 #          Needs no Helm, browser, Copilot host or network. Some tests only run

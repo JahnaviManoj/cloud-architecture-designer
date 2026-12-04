@@ -6,4 +6,4 @@ test/reference/** -text
 # Published diagrams are compared by SHA-256, so keep their bytes exactly as written.
 docs/diagrams/** -text
 # The extension keeps LF line endings on every platform, so its files have the same bytes everywhere.
-.github/extensions/helm-architecture/** text=auto eol=lf
+.github/extensions/cloud-architecture-designer/** text=auto eol=lf

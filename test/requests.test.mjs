@@ -1,8 +1,8 @@
-// Stage 17 tests: canvas requests (the "ticket desk").
+// Canvas requests (the "ticket desk").
 //   - panel-only create_request and dismiss_request
 //   - agent actions get_change_request and report_interaction
-//   - the fixed chat text (ASK-5), limits (ASK-4, INT-3), frozen targets (ASK-2, ASK-6)
-//   - no files written (ACT-1), sentinels never leave the canvas (DATA-3)
+//   - the fixed chat text, limits, frozen targets
+//   - no files written, sentinels never leave the canvas
 // Run with `npm test`. No Copilot host, Helm, browser or network is required.
 
 import { test, after } from "node:test";
@@ -13,11 +13,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
-import { MAX_DETAIL_RESPONSE_BYTES } from "../.github/extensions/helm-architecture/lib/inspect.mjs";
-import { edgeId } from "../.github/extensions/helm-architecture/lib/graph.mjs";
-import { MAX_REQUEST_TEXT_BYTES, chatText } from "../.github/extensions/helm-architecture/lib/requests.mjs";
+import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
+import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/cloud-architecture-designer/lib/actions.mjs";
+import { MAX_DETAIL_RESPONSE_BYTES } from "../.github/extensions/cloud-architecture-designer/lib/inspect.mjs";
+import { edgeId } from "../.github/extensions/cloud-architecture-designer/lib/graph.mjs";
+import { MAX_REQUEST_TEXT_BYTES, chatText } from "../.github/extensions/cloud-architecture-designer/lib/requests.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SENTINELS = [/HELM_ARCH_SENTINEL_9f2c41/, /SEVMTV9BUkNIX1NFTlRJTkVMXzlmMmM0MQ/];
@@ -41,7 +41,7 @@ after(async () => {
 
 /** A temporary workspace with the rendered fixtures under r/<case>/. */
 function workspace() {
-    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-req-")));
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-req-")));
     temps.push(dir);
     cpSync(join(ROOT, "test", "fixtures", "rendered"), join(dir, "r"), { recursive: true });
     return dir;
@@ -56,7 +56,7 @@ async function open(ws = workspace(), canvas) {
     const c = canvas ?? createCanvasOptions();
     if (!canvas) canvases.push(c);
     const instanceId = `rq-${nextId++}`;
-    const ctx = { sessionId: "test", extensionId: "test", canvasId: "helm-architecture", instanceId, session: { workingDirectory: ws } };
+    const ctx = { sessionId: "test", extensionId: "test", canvasId: "cloud-architecture-designer", instanceId, session: { workingDirectory: ws } };
     const { url } = await c.options.open(ctx);
     const agent = (name, input) => {
         const action = c.options.actions.find((a) => a.name === name);
@@ -147,7 +147,7 @@ test("get_change_request and report_interaction are agent actions; create_reques
     }
 });
 
-test("COMPAT-4: the existing actions are still registered with the same required inputs", () => {
+test("the existing actions are still registered with the same required inputs", () => {
     const c = createCanvasOptions();
     canvases.push(c);
     const required = Object.fromEntries(c.options.actions.map((a) => [a.name, a.inputSchema.required]));
@@ -274,7 +274,7 @@ test("names that are not actions are refused", async () => {
 
 // --- create_request: input --------------------------------------------------------
 
-test("INT-1: only the intents ask, change and refresh are accepted", async () => {
+test("only the intents ask, change and refresh are accepted", async () => {
     const h = await open();
     const { renderId } = await h.submit("prod");
     for (const intent of ["approve", "apply", "", "ASK"]) {
@@ -285,7 +285,7 @@ test("INT-1: only the intents ask, change and refresh are accepted", async () =>
     assert.equal(extra.code, "INVALID_INPUT", "unexpected properties are refused");
 });
 
-test("ASK-4: the text limit is 4 KiB of UTF-8, counted in bytes", async () => {
+test("the text limit is 4 KiB of UTF-8, counted in bytes", async () => {
     assert.equal(MAX_REQUEST_TEXT_BYTES, 4096);
     const h = await open();
     const { renderId } = await h.submit("prod");
@@ -304,7 +304,7 @@ test("ASK-4: the text limit is 4 KiB of UTF-8, counted in bytes", async () => {
     assert.equal((await create("日".repeat(1366))).code, "INVALID_INPUT", "1,366 characters are over the limit in bytes");
 });
 
-test("ASK-4: line breaks are allowed; control and bidirectional-override characters are refused", async () => {
+test("line breaks are allowed; control and bidirectional-override characters are refused", async () => {
     const h = await open();
     const { renderId } = await h.submit("prod");
     const ok = await h.panel("create_request", { intent: "ask", text: "Line one\r\nLine two\n\tindented", renderId, elementId: ID.svc });
@@ -323,7 +323,7 @@ test("ASK-4: line breaks are allowed; control and bidirectional-override charact
 
 // --- The chat text ----------------------------------------------------------------
 
-test("ASK-5: the chat text is the fixed canvas prompt, the request ID and the user's words only", async () => {
+test("the chat text is the fixed canvas prompt, the request ID and the user's words only", async () => {
     const { created, renderId } = await withRequest({ text: "Why doesn't this select any pods?" });
     assert.match(created.requestId, REQUEST_ID);
     assert.equal(created.chatText, chatText(created.requestId, "ask", "Why doesn't this select any pods?"));
@@ -339,7 +339,7 @@ test("ASK-5: the chat text is the fixed canvas prompt, the request ID and the us
     }
 });
 
-test("ASK-5: a resource name never reaches the chat text, even when it looks like an instruction", async () => {
+test("a resource name never reaches the chat text, even when it looks like an instruction", async () => {
     const ws = workspace();
     const name = "sentinel-name-7f3a";
     for (const file of ["manifests.yaml", "contract.json"]) {
@@ -358,7 +358,7 @@ test("ASK-5: a resource name never reaches the chat text, even when it looks lik
 
 // --- Limits ---------------------------------------------------------------------
 
-test("INT-3: one open change request and one outstanding ask or refresh per instance", async () => {
+test("one open change request and one outstanding ask or refresh per instance", async () => {
     const h = await open();
     const { renderId } = await h.submit("prod");
     const create = (intent) => h.panel("create_request", { intent, text: "x", renderId, elementId: ID.svc });
@@ -377,7 +377,7 @@ test("INT-3: one open change request and one outstanding ask or refresh per inst
 
 // --- get_change_request ------------------------------------------------------------
 
-test("ASK-6: get_change_request returns the frozen target's sanitized detail and evidence", async () => {
+test("get_change_request returns the frozen target's sanitized detail and evidence", async () => {
     const h = await withRequest({ intent: "change", text: "Select the checkout workload.", elementId: SELECTS });
     const res = await h.agent("get_change_request", { requestId: h.created.requestId });
     assert.equal(res.ok, true, JSON.stringify(res));
@@ -402,7 +402,7 @@ test("ASK-6: get_change_request returns the frozen target's sanitized detail and
     assert.equal(s.revision, 1);
 });
 
-test("ASK-6: after a newer submission the request still resolves against its own render", async () => {
+test("after a newer submission the request still resolves against its own render", async () => {
     const h = await withRequest();
     const next = await h.submit("prod-broken-selector");
     assert.equal(next.ok, true);
@@ -413,7 +413,7 @@ test("ASK-6: after a newer submission the request still resolves against its own
     assert.equal(res.request.target.detail.id, ID.svc);
 });
 
-test("ASK-6: an evicted render gives TARGET_UNAVAILABLE, for reading and for creating", async () => {
+test("an evicted render gives TARGET_UNAVAILABLE, for reading and for creating", async () => {
     const h = await withRequest();
     for (let i = 0; i < 10; i++) assert.equal((await h.submit("prod")).ok, true);
     const res = await h.agent("get_change_request", { requestId: h.created.requestId });
@@ -496,7 +496,7 @@ test("state.json lists open requests with their target label, without the user's
     assert.deepEqual((await state(h.url)).requests, []);
 });
 
-test("LIFE-6: closing the canvas discards its requests", async () => {
+test("closing the canvas discards its requests", async () => {
     const ws = workspace();
     const c = createCanvasOptions();
     canvases.push(c);
@@ -511,7 +511,7 @@ test("LIFE-6: closing the canvas discards its requests", async () => {
 
 // --- Boundaries --------------------------------------------------------------------
 
-test("ACT-1: requests write no files", async () => {
+test("requests write no files", async () => {
     const h = await withRequest({ intent: "change", text: "x" });
     const before = listFiles(h.ws);
     await h.agent("get_change_request", { requestId: h.created.requestId });
@@ -520,7 +520,7 @@ test("ACT-1: requests write no files", async () => {
     assert.deepEqual(listFiles(h.ws), before);
 });
 
-test("ACT-4: a create_request body over 16 KiB is refused before it is read", async () => {
+test("a create_request body over 16 KiB is refused before it is read", async () => {
     const h = await open();
     const { renderId } = await h.submit("prod");
     const res = await panelPost(h.url, "create_request", { intent: "ask", text: "a".repeat(17 * 1024), renderId, elementId: ID.svc });
@@ -528,7 +528,7 @@ test("ACT-4: a create_request body over 16 KiB is refused before it is read", as
     assert.deepEqual((await state(h.url)).requests, []);
 });
 
-test("DATA-3: Secret sentinels never appear in request responses, chat text or state", async () => {
+test("Secret sentinels never appear in request responses, chat text or state", async () => {
     const h = await open();
     const { renderId } = await h.submit("prod");
     const outputs = [];

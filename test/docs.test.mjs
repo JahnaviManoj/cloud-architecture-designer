@@ -1,9 +1,8 @@
-// Stage 21 tests: the documentation Copilot and people read, and the release.
-//   - AGENT-INSTRUCTIONS.md teaches the canvas-request workflow (CHG-3 to CHG-6, REV-1 to REV-3,
-//     VER-1, VER-3, CMD-2 to CMD-4, D6) and the STALE_REVISION line (D10)
+// The documentation Copilot and people read, and the release.
+//   - AGENT-INSTRUCTIONS.md teaches the canvas-request workflow and the STALE_REVISION line
 //   - every registered action is documented, and the action descriptions point to the right section
 //   - the descriptions stay under the size the host accepts
-//   - the README states the security level, including the SEC-2 limit, and the test commands
+//   - the README states the security level, including what the checks do not prove, and the test commands
 //   - CI runs the browser tests
 //   - the version in package.json is the one the panel shows
 // Run with `npm test`. No Copilot host, Helm or network is required.
@@ -16,11 +15,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createCanvasOptions } from "../.github/extensions/helm-architecture/lib/canvas.mjs";
-import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/helm-architecture/lib/actions.mjs";
+import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
+import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/cloud-architecture-designer/lib/actions.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const EXT = join(ROOT, ".github", "extensions", "helm-architecture");
+const EXT = join(ROOT, ".github", "extensions", "cloud-architecture-designer");
 const read = (...parts) => readFileSync(join(...parts), "utf8");
 
 const INSTRUCTIONS = read(EXT, "AGENT-INSTRUCTIONS.md");
@@ -30,7 +29,7 @@ const PACKAGE = JSON.parse(read(EXT, "package.json"));
 
 // The section of AGENT-INSTRUCTIONS.md for requests made from the panel.
 const REQUEST_SECTION = "Handle a canvas request";
-// The size the host accepts for one description (also checked in stage3.test.mjs).
+// The size the host accepts for one description (also checked in actions.test.mjs).
 const MAX_DESCRIPTION = 2000;
 
 const canvases = [];
@@ -67,7 +66,7 @@ test("every action registered with Copilot is documented in AGENT-INSTRUCTIONS.m
     for (const { name } of actions) assert.ok(INSTRUCTIONS.includes(`\`${name}\``), `${name} is documented`);
 });
 
-test("the request section covers the change workflow (CHG-3 to CHG-6, REV-1 to REV-3, VER-1, VER-3, CMD-2 to CMD-4, D6)", () => {
+test("the request section covers the change workflow", () => {
     const s = section(REQUEST_SECTION);
     const expected = {
         "read the request by its ID": /`get_change_request`/,
@@ -103,7 +102,7 @@ test("the request, report and submit descriptions point to the request section o
     }
 });
 
-test("D10: STALE_REVISION can mean the user switched renders; re-read the revision and the active render first", () => {
+test("STALE_REVISION can mean the user switched renders; re-read the revision and the active render first", () => {
     const switched = /switched[^.]*render/i;
     const reread = /active render/i;
     for (const [where, text] of [
@@ -135,16 +134,16 @@ test("the README documents every action, the panel-only ones included", () => {
     }
 });
 
-test("the README states the security level and the SEC-2 limit", () => {
+test("the README states the security level and what the checks do not prove", () => {
     assert.match(README, /^## Security/m);
     for (const [what, pattern] of Object.entries({
         "loopback only": /127\.0\.0\.1/,
         "URL token": /token/i,
         "Host check": /Host/,
         "Origin check": /Origin/,
-        "SEC-2: the checks do not prove a person acted": /does not prove|do not prove/i,
-        "SEC-2: a process with the token can call the panel's actions": /with the token[^.]*panel's actions/i,
-        "ASK-5: only fixed text, the request ID and the user's words": /fixed text/i,
+        "the checks do not prove a person acted": /does not prove|do not prove/i,
+        "a process with the token can call the panel's actions": /with the token[^.]*panel's actions/i,
+        "only fixed text, the request ID and the user's words": /fixed text/i,
         "copy always available": /Copy request/,
     })) assert.match(README, pattern, what);
 });
@@ -169,15 +168,15 @@ test("CI has a browser job that installs Chromium and WebKit and runs the browse
 
 // --- Version -------------------------------------------------------------------------------------
 
-test("the release is 1.2.0, and the README says so", () => {
-    assert.equal(PACKAGE.version, "1.2.0");
+test("the release is 1.0.0, and the README says so", () => {
+    assert.equal(PACKAGE.version, "1.0.0");
     assert.match(README, new RegExp(`\\*\\*Release ${PACKAGE.version.replaceAll(".", "\\.")}\\.\\*\\*`));
 });
 
 test("the panel shows the version in package.json", async () => {
-    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), "helm-arch-docs-")));
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-docs-")));
     temps.push(ws);
-    const ctx = { sessionId: "test", extensionId: "test", canvasId: "helm-architecture", instanceId: "docs-1", session: { workingDirectory: ws } };
+    const ctx = { sessionId: "test", extensionId: "test", canvasId: "cloud-architecture-designer", instanceId: "docs-1", session: { workingDirectory: ws } };
     const { url } = await canvas.options.open(ctx);
     const state = await new Promise((resolveReq, reject) => {
         request(new URL("state.json", url), { agent: false }, (res) => {
