@@ -1,6 +1,6 @@
 // The before/after workflow in a real browser.
 //   - the "Potentially stale" badge, set by a change request and cleared only by its working-tree render
-//   - the captured commit, the automatic comparison and its coverage, under "Verified by the canvas"
+//   - the captured commit, the automatic comparison and its coverage, under "Checked by the canvas"
 //   - Copilot's own reports only under "Reported by Copilot"
 //   - an associated baseline kept but not shown, and "Show the request's render again" (keyboard only)
 //   - an evicted render: the composer asks for a new selection and refuses to copy or send
@@ -60,9 +60,9 @@ async function stubClipboard(page) {
     });
 }
 
-/** A git workspace with prod submitted and the panel loaded. */
-async function setup(page, { session = "none" } = {}) {
-    const { ws, head } = gitWorkspace();
+/** A workspace (a git repository unless git is false) with prod submitted and the panel loaded. */
+async function setup(page, { session = "none", git: useGit = true } = {}) {
+    const { ws, head } = useGit ? gitWorkspace() : { ws: tempWorkspace(), head: null };
     const canvas = await openCanvas({ workspace: ws, session });
     opened.push(canvas);
     const prod = await canvas.submit("r/prod/contract.json");
@@ -85,7 +85,7 @@ const outline = (page) => page.getByRole("region", { name: "Outline" });
 const outlineItem = (page, name) => outline(page).getByRole("button", { name, exact: true });
 const composer = (page) => page.getByRole("region", { name: /^(Ask Copilot|Suggest a change|Refresh)$/ });
 const requests = (page) => page.getByRole("region", { name: "Requests" });
-const verified = (page) => requests(page).getByRole("group", { name: "Verified by the canvas" });
+const checked = (page) => requests(page).getByRole("group", { name: "Checked by the canvas" });
 const reported = (page) => requests(page).getByRole("group", { name: "Reported by Copilot" });
 const badge = (page) => page.getByRole("region", { name: "Diagram" }).getByText(/^Potentially stale/);
 
@@ -126,7 +126,7 @@ test("the Potentially stale badge appears after Copy and disappears after the wo
     await expect(badge(page)).toBeVisible();
     await associated(variant(ws, "prod", "wt"), "working_tree");
     await expect(badge(page)).toBeHidden();
-    await expect(verified(page)).toContainText("Working tree received");
+    await expect(checked(page)).toContainText("Working tree received");
 });
 
 test("an unrelated render (no requestId) leaves the Potentially stale badge in place", async ({ page }) => {
@@ -138,24 +138,34 @@ test("an unrelated render (no requestId) leaves the Potentially stale badge in p
     await expect(badge(page)).toBeVisible();
 });
 
-// --- Verified by the canvas, reported by Copilot ------------------
+// --- Checked by the canvas, reported by Copilot ------------------
 
 test("the request shows the captured commit ID", async ({ page }) => {
     const { head } = await setup(page);
     await copyChange(page);
-    await expect(verified(page)).toContainText(`Last commit: ${head.slice(0, 7)}`);
+    await expect(checked(page)).toContainText(`Last commit: ${head.slice(0, 7)}`);
 });
 
-test("the automatic comparison appears under Verified by the canvas, with the coverage text", async ({ page }) => {
+test("the automatic comparison appears under Checked by the canvas, with the coverage text", async ({ page }) => {
     const { ws, head, associated } = await setup(page);
     await copyChange(page);
     await associated(variant(ws, "prod-broken-selector", "base", { sourceRevision: head }), "baseline");
-    await expect(verified(page)).toContainText(`Baseline received (commit ${head.slice(0, 7)}). Not shown.`);
+    await expect(checked(page)).toContainText(`Baseline received (commit ${head.slice(0, 7)}). Not shown.`);
+    await expect(checked(page)).toContainText("The baseline render is supplied by Copilot; the canvas checks its commit ID, not how it was rendered.");
     await associated(variant(ws, "prod", "wt"), "working_tree");
-    await expect(verified(page).getByRole("heading", { name: "Last-commit comparison" })).toBeVisible();
-    await expect(verified(page)).toContainText("Added relationship: Service checkout selects Pods Deployment checkout");
-    await expect(verified(page)).toContainText(COVERAGE);
-    await expect(verified(page)).not.toContainText(/identical/i);
+    await expect(checked(page).getByRole("heading", { name: "Last-commit comparison" })).toBeVisible();
+    await expect(checked(page)).toContainText("Added relationship: Service checkout selects Pods Deployment checkout");
+    await expect(checked(page)).toContainText(COVERAGE);
+    await expect(checked(page)).not.toContainText(/identical/i);
+});
+
+test("without a captured commit, the panel says the baseline and its revision were not checked", async ({ page }) => {
+    const { ws, associated } = await setup(page, { git: false });
+    await copyChange(page);
+    await associated(variant(ws, "prod-broken-selector", "base", { sourceRevision: "v1.2.0" }), "baseline");
+    await expect(checked(page)).toContainText("Baseline received (chosen by Copilot: v1.2.0).");
+    await expect(checked(page)).toContainText("The baseline render and its revision are supplied by Copilot; the canvas has not checked them.");
+    await expect(checked(page)).not.toContainText("checks its commit ID");
 });
 
 test("a Copilot report appears only under Reported by Copilot", async ({ page }) => {
@@ -166,7 +176,7 @@ test("a Copilot report appears only under Reported by Copilot", async ({ page })
     const res = await canvas.agent("report_interaction", { requestId: list[0].requestId, status: "finished" });
     expect(res.ok).toBe(true);
     await expect(reported(page)).toContainText("This does not mean the problem is fixed.");
-    await expect(verified(page)).not.toContainText("finished");
+    await expect(checked(page)).not.toContainText("finished");
 });
 
 // --- Which diagram is shown ------------------------------------------------------
@@ -177,7 +187,7 @@ test("an associated baseline without Secret checkout leaves the diagram and the 
     await openComposer(page, "Secret checkout", "Ask Copilot", "Is this mounted?");
     const before = await state();
     await associated(variant(ws, "prod-missing-secret", "base", { sourceRevision: head }), "baseline");
-    await expect(verified(page)).toContainText(`Baseline received (commit ${head.slice(0, 7)}). Not shown.`);
+    await expect(checked(page)).toContainText(`Baseline received (commit ${head.slice(0, 7)}). Not shown.`);
     await expect(page.locator("#status")).toHaveText(`Ready at revision ${before.revision}.`);
     await expect(outlineItem(page, "Secret checkout")).toBeVisible();
     await expect(composer(page)).toContainText("About: Secret checkout");

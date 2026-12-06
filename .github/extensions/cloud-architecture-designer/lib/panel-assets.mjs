@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CodedError } from "./worker-jobs.mjs";
+import { EXTENSION_DIR } from "./extension-dir.mjs";
 
 const PANEL_DIR = fileURLToPath(new URL("../panel/", import.meta.url));
 
@@ -16,7 +17,6 @@ export const PANEL_FILES = Object.freeze({
     "index.html": "text/html; charset=utf-8",
     "panel.css": "text/css; charset=utf-8",
     "panel.js": "text/javascript; charset=utf-8",
-    "fixture.svg": "image/svg+xml",
 });
 
 /**
@@ -38,7 +38,7 @@ export function loadPanelAssets(dir = PANEL_DIR) {
     if (missing.length) {
         throw new CodedError("PANEL_ASSETS_MISSING",
             `The Cloud Architecture Designer canvas cannot open: ${missing.join(", ")} could not be read. `
-            + "Reinstall the extension so that panel/ sits next to lib/ in .github/extensions/cloud-architecture-designer/, then reload extensions.");
+            + `Reinstall the extension so that panel/ sits next to lib/ in ${EXTENSION_DIR}, then reload extensions.`);
     }
     return assets;
 }

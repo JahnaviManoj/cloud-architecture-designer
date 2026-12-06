@@ -10,12 +10,9 @@
 import { Composer, LineCounter, Parser } from "yaml";
 import { diagnostic, isPrintable, MAX_RETAINED_DIAGNOSTICS } from "./diagnostics.mjs";
 import { projectManifests } from "./kubernetes.mjs";
+import { DEFAULT_PARSE_LIMITS } from "./parse-limits.mjs";
 
-export const DEFAULT_PARSE_LIMITS = Object.freeze({
-    maxDocuments: 2000,
-    maxAliasCount: 100,
-    maxResources: 500,
-});
+export { DEFAULT_PARSE_LIMITS };
 
 const YAML_MESSAGES = {
     BAD_INDENT: "Indentation is not consistent here.",

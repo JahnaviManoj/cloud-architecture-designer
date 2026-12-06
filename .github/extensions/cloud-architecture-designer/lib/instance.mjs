@@ -37,7 +37,7 @@ import {
     DEFAULT_LIMITS, ParseJobs, fitResponse, ingestSubmission, readSubmissionContract, snapshotSummary, submissionResponseFields,
 } from "./ingest.mjs";
 import { CodedError } from "./worker-jobs.mjs";
-import { MAX_INLINE_DIAGNOSTICS, MAX_RETAINED_DIAGNOSTICS, boundDiagnostics, safeText, sortDiagnostics } from "./diagnostics.mjs";
+import { MAX_INLINE_DIAGNOSTICS, MAX_RETAINED_DIAGNOSTICS, boundDiagnostics, diagnostic, safeText, sortDiagnostics } from "./diagnostics.mjs";
 import { DEFAULT_VIEW, normalizeView, projectView } from "./view.mjs";
 import { buildDiagram } from "./diagram.mjs";
 import { ReportStore } from "./reports.mjs";
@@ -69,6 +69,14 @@ const MAX_INLINE_UNMATCHED_KINDS = 10;
 /** The saved view file state of a release and profile that has not been saved or loaded. */
 const noViewFile = (path = null, source = "default") => ({ path, source, exists: false, last: null, problem: null, baseline: null });
 const sameView = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Adds one diagnostic the canvas found itself to a snapshot, keeping the order, the bound and the totals. */
+function addDiagnostic(snapshot, d) {
+    const all = sortDiagnostics([...snapshot.diagnostics, d]);
+    snapshot.diagnostics = all.slice(0, MAX_RETAINED_DIAGNOSTICS);
+    snapshot.diagnosticTotal += 1;
+    snapshot.diagnosticsRetainedTruncated = snapshot.diagnosticTotal > snapshot.diagnostics.length;
+}
 
 /** Provenance trimmed for responses: lists and strings bounded. */
 function provenanceSummary(p) {
@@ -149,7 +157,7 @@ export class CanvasInstance {
     #assets = new Map();
 
     constructor({
-        instanceId, registry, rendererCheck, timeoutMs, environment, workspaceRoot, limits = DEFAULT_LIMITS, now,
+        instanceId, registry, rendererCheck, timeoutMs, workspaceRoot, limits = DEFAULT_LIMITS, now,
         version = null, panelAssets = defaultPanelAssets, sender = null,
     }) {
         /** The shared DirectSender, or null: direct send is then unavailable. */
@@ -160,7 +168,6 @@ export class CanvasInstance {
         this.#panelAssets = panelAssets;
         this.registry = registry;
         this.rendererCheck = rendererCheck;
-        this.environment = environment;
         this.workspaceRoot = workspaceRoot ?? null;
         this.limits = limits;
         this.now = now;
@@ -169,7 +176,8 @@ export class CanvasInstance {
         this.reports = new ReportStore(this.workspaceRoot);
         this.cursors = new CursorCodec(randomBytes(32));
         if (!rendererCheck.ok) {
-            this.error = { code: rendererCheck.code, message: rendererCheck.message, hint: rendererCheck.hint };
+            // command: the panel shows it in its setup box, ready to copy.
+            this.error = { code: rendererCheck.code, message: rendererCheck.message, hint: rendererCheck.hint, command: rendererCheck.command };
         }
     }
 
@@ -253,15 +261,11 @@ export class CanvasInstance {
                 last: this.lastPublish,
             },
             viewFile: this.#viewFileState(),
-            workspaceRoot: this.workspaceRoot,
-            reportsDirectory: this.reports.directory,
             renderer: {
                 ok: this.rendererCheck.ok,
                 vizVersion: this.rendererCheck.vizVersion ?? null,
                 graphvizVersion: this.jobs.graphvizVersion,
             },
-            server: { port: this.server?.port ?? null },
-            environment: this.environment,
         };
     }
 
@@ -470,12 +474,9 @@ export class CanvasInstance {
 
             // Compared after the layout, when the running Graphviz version is known.
             const generator = loaded ? compareGenerator(loaded.generator, this.#runningVersions()) : null;
-            if (generator?.matches === false) {
-                const all = sortDiagnostics([...snapshot.diagnostics, generatorDiffersDiagnostic(viewFilePath(p), generator.differs)]);
-                snapshot.diagnostics = all.slice(0, MAX_RETAINED_DIAGNOSTICS);
-                snapshot.diagnosticTotal += 1;
-                snapshot.diagnosticsRetainedTruncated = snapshot.diagnosticTotal > snapshot.diagnostics.length;
-            }
+            if (generator?.matches === false) addDiagnostic(snapshot, generatorDiffersDiagnostic(viewFilePath(p), generator.differs));
+            const versions = this.rendererCheck.warning;
+            if (versions) addDiagnostic(snapshot, diagnostic({ code: versions.code, severity: "warning", message: `${versions.message} To reinstall the pinned versions: ${versions.command}` }));
             this.activeRenderId = snapshot.renderId;
             this.#retain(snapshot);
             this.#installDiagram(layout);

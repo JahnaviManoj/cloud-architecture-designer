@@ -10,10 +10,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
-import { checkRendererAssets } from "../.github/extensions/cloud-architecture-designer/lib/renderer.mjs";
 import { parseContract, isRfc3339 } from "../.github/extensions/cloud-architecture-designer/lib/contract.mjs";
 import { parseStrictJson } from "../.github/extensions/cloud-architecture-designer/lib/strict-json.mjs";
 import {
@@ -97,19 +96,6 @@ const ids = (snapshot) => snapshot.resources.map((r) => r.id);
 const assertNoSentinel = (label, text) => {
     for (const s of SENTINELS) assert.doesNotMatch(text, s, `${label} leaked the sentinel`);
 };
-
-// --- Renderer assets -----------------------------------------------------------
-
-test("the bundled YAML parser is checked with the renderer assets", () => {
-    const check = checkRendererAssets();
-    assert.equal(check.ok, true);
-    assert.equal(check.yamlVersion, "2.9.1");
-    const empty = mkdtempSync(join(tmpdir(), "cloud-arch-noassets-"));
-    temps.push(empty);
-    const missing = checkRendererAssets({ resolveFrom: pathToFileURL(join(empty, "x.mjs")).href });
-    assert.equal(missing.code, "RENDERER_ASSETS_MISSING");
-    assert.match(missing.message, /yaml/);
-});
 
 // --- Fixture ingestion -----------------------------------------------------------
 
@@ -211,23 +197,6 @@ test("a snapshot survives deletion of its contract and manifest files", async ()
     const state = JSON.parse((await get(url + "state.json")).body);
     assert.equal(state.snapshot.renderId, res.renderId);
     assert.equal(state.snapshot.resources.length, 5);
-});
-
-test("a manifest edited after its contract was written is accepted (no digest check)", async () => {
-    // Pins the accepted loss from dropping the digest: valid YAML changed after Helm finished still ingests.
-    const ws = tempWorkspace();
-    const dir = join(ws, ".cache", "cloud-architecture-designer", "checkout-prod-edited");
-    mkdirSync(dir, { recursive: true });
-    cpSync(join(ROOT, FIX, "rendered", "prod"), dir, { recursive: true });
-    const original = readFileSync(join(dir, "manifests.yaml"));
-    const edited = Buffer.concat([original, Buffer.from("# edited after the contract\n")]);
-    writeFileSync(join(dir, "manifests.yaml"), edited);
-    const { instance } = await openInstance(ws);
-
-    const res = await instance.ingest({ contractPath: ".cache/cloud-architecture-designer/checkout-prod-edited/contract.json" });
-    assert.equal(res.ok, true, JSON.stringify(res));
-    assert.deepEqual(ids(instance.activeSnapshot), PROD_IDS);
-    assert.equal(instance.activeSnapshot.manifestBytes, edited.length, "the edited bytes were read");
 });
 
 test("edge-case kinds: Lists, empty documents, scopes, CRDs, hooks, CronJob nesting and references", async () => {

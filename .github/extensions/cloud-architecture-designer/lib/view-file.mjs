@@ -23,10 +23,22 @@
 // direction or kind value, the diagram release and profile, and generator
 // versions, each through safeText and cut to 64 characters.
 
-import { Composer, LineCounter, Parser, isAlias, isMap, isScalar, isSeq } from "yaml";
+import { createRequire } from "node:module";
 import { CodedError } from "./worker-jobs.mjs";
 import { diagnostic, safeText } from "./diagnostics.mjs";
 import { DEFAULT_VIEW, VIEW_LIMITS, normalizeView } from "./view.mjs";
+
+// The YAML parser is loaded the first time a view file is read, not when the
+// extension starts, so the canvas can open (and say what to install) before
+// `npm ci` has run. require() resolves the same "node" build of the package
+// that `import "yaml"` would.
+const requireFromHere = createRequire(import.meta.url);
+let yamlPackage = null;
+const yaml = () => (yamlPackage ??= requireFromHere("yaml"));
+const isAlias = (node) => yaml().isAlias(node);
+const isMap = (node) => yaml().isMap(node);
+const isScalar = (node) => yaml().isScalar(node);
+const isSeq = (node) => yaml().isSeq(node);
 
 export const VIEW_FILE_SCHEMA_VERSION = 1;
 export const MAX_VIEW_FILE_BYTES = 16 * 1024;
@@ -285,6 +297,8 @@ export function viewFileConflict(path) {
 /** Step 1: a permissive parse. Returns null when it fails or the root is not a mapping. */
 function looseEvidence(text) {
     let doc;
+    // Outside the try: a missing parser must not look like an unreadable file.
+    const { Composer, Parser } = yaml();
     try {
         // Aliases are never resolved here (no toJS), so they cannot expand.
         const composer = new Composer({ version: "1.2", schema: "core", uniqueKeys: false, strict: false, prettyErrors: false });
@@ -386,6 +400,7 @@ function parseSyntax(bytes, path) {
         const utf16 = bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
         syntax(utf16 ? "The file is UTF-16; a view file must be UTF-8." : "The file is not valid UTF-8.");
     }
+    const { Composer, LineCounter, Parser } = yaml();
     const lines = new LineCounter();
     const composer = new Composer({ version: "1.2", schema: "core", uniqueKeys: true, strict: true, prettyErrors: false });
     const docs = [...composer.compose(new Parser(lines.addNewLine).parse(text), true)];

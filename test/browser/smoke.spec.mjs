@@ -51,3 +51,39 @@ test("selecting Service checkout shows its selector evidence", async ({ page }) 
     await expect(selected.getByRole("heading", { name: "Service checkout" })).toBeVisible();
     await expect(selected).toContainText("/spec/selector/app");
 });
+
+test("before npm ci, the panel opens and shows the install command to copy", async ({ page }) => {
+    // The clipboard is replaced by a recorder, so the result does not depend on browser permissions.
+    await page.addInitScript(() => {
+        window.__copied = [];
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.__copied.push(text); } } });
+    });
+    const canvas = await openCanvas({ assets: "missing" });
+    opened.push(canvas);
+    await page.setViewportSize({ width: PANEL_WIDTH, height: 1400 });
+    await page.goto(canvas.url);
+
+    const command = 'npm ci --prefix "C:\\Example Folder\\cloud-architecture-designer"';
+    const setup = page.getByRole("region", { name: "Setup needed" });
+    await expect(setup).toBeVisible();
+    await expect(setup.getByRole("textbox", { name: "Install command" })).toHaveValue(command);
+    await expect(setup).toContainText("Developer: Reload Window");
+    // The error line keeps the code and message; the command is shown once, in the setup box.
+    await expect(page.locator("#error")).toHaveText("RENDERER_ASSETS_MISSING: Bundled dependencies were not found: @viz-js/viz, yaml.");
+
+    await setup.getByRole("button", { name: "Copy command" }).click();
+    await expect(setup.getByRole("status")).toHaveText("Copied.");
+    expect(await page.evaluate(() => window.__copied)).toEqual([command]);
+
+    // Copilot gets the same command, and is told to ask the user first.
+    const res = await canvas.submit("test/fixtures/rendered/prod/contract.json");
+    expect(res.code).toBe("RENDERER_ASSETS_MISSING");
+    expect(res.hint).toContain(command);
+    expect(res.hint).toMatch(/only if they agree/);
+});
+
+test("with the libraries installed, the setup box stays hidden", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("#status")).toHaveText("Waiting for a render.");
+    await expect(page.locator("#setup")).toBeHidden();
+});

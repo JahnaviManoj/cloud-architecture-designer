@@ -7,8 +7,10 @@
 // { id, ok: true, result } or { id, ok: false, error: { code, message, diagnostics? } }.
 
 import { Worker } from "node:worker_threads";
+import { installHint } from "./extension-dir.mjs";
 
-export const ASSETS_HINT = "Run `npm ci` in .github/extensions/cloud-architecture-designer, then reload extensions.";
+/** What to do when a bundled dependency is missing: install it into this extension's own folder. */
+export const ASSETS_HINT = installHint();
 
 /** An error with a stable, machine-readable code and an optional safe diagnostic list. */
 export class CodedError extends Error {

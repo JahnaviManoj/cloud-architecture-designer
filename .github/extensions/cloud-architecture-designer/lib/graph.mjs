@@ -36,7 +36,7 @@ export const RELATIONSHIPS = Object.freeze({
     },
     uses_secret: {
         label: "uses Secret",
-        meaning: "The pod spec references this Secret by name (volume, projected volume, envFrom or env valueFrom). Secret contents are never read.",
+        meaning: "The pod spec references this Secret by name (volume, projected volume, envFrom or env valueFrom). Secret values are dropped when the manifest is parsed and never shown.",
     },
     mounts_pvc: { label: "mounts PVC", meaning: "The pod spec mounts this PersistentVolumeClaim by name." },
 });

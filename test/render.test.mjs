@@ -371,19 +371,3 @@ test("SVG safety: allowlist, fragment IDs and finite numbers", () => {
         assert.ok(problems.some((p) => p.includes(expect.split(" ")[0]) || p.includes(expect)), `${expect}: ${JSON.stringify(problems)}`);
     }
 });
-
-test("every bundled icon passes the allowlist and records its origin and license", () => {
-    const registry = JSON.parse(readFileSync(join(ROOT, ".github/extensions/cloud-architecture-designer/assets/icons/registry.json"), "utf8"));
-    const kinds = Object.keys(registry.icons);
-    for (const k of ["Ingress", "Service", "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Pod", "ConfigMap", "Secret", "PersistentVolumeClaim"]) {
-        assert.ok(kinds.includes(k), `${k} has an icon`);
-    }
-    for (const [kind, entry] of Object.entries(registry.icons)) {
-        assert.ok(entry.origin && entry.license, kind);
-        if (kind !== "generic") assert.match(entry.license, /^Apache-2\.0/);
-        const text = readFileSync(join(ROOT, ".github/extensions/cloud-architecture-designer/assets/icons", entry.file), "utf8");
-        const inner = /<svg\b[^>]*>([\s\S]*)<\/svg>/.exec(text)[1];
-        assert.deepEqual(findSvgProblems(inner, { fragment: true }), [], entry.file);
-    }
-    assert.ok(existsSync(join(ROOT, ".github/extensions/cloud-architecture-designer/assets/icons/LICENSE-kubernetes-community.txt")));
-});

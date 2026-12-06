@@ -11,22 +11,26 @@ import { checkRendererAssets, DEFAULT_RENDER_TIMEOUT_MS } from "./renderer.mjs";
 import { loadIconRegistry } from "./icons.mjs";
 import { DEFAULT_LIMITS } from "./ingest.mjs";
 import { DEFAULT_SEND_TIMEOUT_MS, DirectSender } from "./session-adapter.mjs";
+import { AGENT_INSTRUCTIONS_PATH } from "./extension-dir.mjs";
 
 export const CANVAS_ID = "cloud-architecture-designer";
+
+// The full path of AGENT-INSTRUCTIONS.md wherever the extension is installed (in a
+// repository's .github/extensions folder or a plugin folder), so Copilot can always open it.
+const WORKFLOW = `"${AGENT_INSTRUCTIONS_PATH}"`;
 
 const SUBMIT_DESCRIPTION = [
     "Draws Kubernetes manifests that you rendered with Helm in this canvas. Pass contractPath.",
     "Before calling: (1) create a NEW directory .cache/cloud-architecture-designer/<release>-<profile>-<n>/ in the workspace;",
-    "(2) run `helm template <release> <chart> --namespace <ns> --dry-run=client --include-crds -f <values> ...` with the values files in precedence order, writing stdout to manifests.yaml in that directory (on Windows redirect through cmd /c \"... > manifests.yaml\", because PowerShell's > re-encodes the output);",
+    "(2) run `helm template <release> <chart> --namespace <ns> --dry-run=client --include-crds -f <values> ...` with the values files in precedence order, writing stdout to manifests.yaml in that directory (on Windows redirect through cmd /c \"... > manifests.yaml\", because Windows PowerShell 5.1's > re-encodes the output);",
     "(3) check that Helm exited with status 0. If it failed, explain the error and do not submit;",
     "(4) write contract.json LAST: {\"schemaVersion\":1,\"manifestPath\":\"manifests.yaml\",\"provenance\":{\"producer\":\"helm\",\"producerVersion\":\"<helm version>\",\"chart\":\"<chart path>\",\"release\":\"<release>\",\"profile\":\"<profile>\",\"namespace\":\"<ns>\",\"values\":[\"<values files in order>\"],\"sourceRevision\":null,\"generatedAt\":\"<RFC 3339 time>\",\"mode\":\"client\"}}.",
     "release and profile must match ^[a-z][a-z0-9-]{0,39}$. No other fields are accepted.",
     "For a canvas change or refresh request, also pass requestId and role; the canvas then compares baseline and working tree (a mismatch is ASSOCIATION_REJECTED and changes nothing).",
-    "The saved view in docs/diagrams/<release>-<profile>.view.yaml is applied automatically when another release or profile was shown (viewSource says which view was used); an invalid view file fails the submission with a VIEW_FILE_ code.",
+    "A saved view in docs/diagrams/<release>-<profile>.view.yaml is applied automatically (viewSource says which view was used); an invalid one fails with a VIEW_FILE_ code.",
     "Returns renderId and revision (use them with inspect_graph and set_view), node and edge counts, diagnosticCount (the full total) and up to 10 diagnostics;",
-    "when there are more, detailsPath names a workspace JSON file listing them. That file keeps at most 1000; diagnosticsRetainedTruncated:true means more were produced.",
-    "The diagram shows declared, client-rendered configuration, not live cluster state.",
-    "Full workflow: .github/extensions/cloud-architecture-designer/AGENT-INSTRUCTIONS.md (canvas requests: section \"Handle a canvas request\").",
+    "when there are more, detailsPath names a workspace JSON file listing them.",
+    `Full workflow: ${WORKFLOW} (canvas requests: section "Handle a canvas request").`,
 ].join(" ");
 
 const INSPECT_DESCRIPTION = [
@@ -85,7 +89,7 @@ const GET_REQUEST_DESCRIPTION = [
     "For a change request, investigate the chart's templates, helpers and values before proposing an edit: a manifest field does not map directly to one source line. Edit only when the user authorizes it.",
     "Errors: REQUEST_NOT_FOUND (unknown, dismissed, or the canvas was closed) and TARGET_UNAVAILABLE (the render was evicted: ask the user to select the item again).",
     "Long details are cut; detailsPath then names a workspace JSON file with the complete detail.",
-    "Workflow: .github/extensions/cloud-architecture-designer/AGENT-INSTRUCTIONS.md, section \"Handle a canvas request\".",
+    `Workflow: ${WORKFLOW}, section "Handle a canvas request".`,
 ].join(" ");
 
 const REPORT_DESCRIPTION = [
@@ -93,7 +97,7 @@ const REPORT_DESCRIPTION = [
     "status is one of: in_progress while you work on it; user_input_required when you asked the user a question in chat (keep the question itself in chat);",
     "finished when your turn on it is done. finished does not mean the problem is fixed: only a new submit_manifests changes the diagram.",
     "The panel shows it labelled as reported by Copilot. Unknown or dismissed requestIds are rejected with REQUEST_NOT_FOUND.",
-    "Workflow: .github/extensions/cloud-architecture-designer/AGENT-INSTRUCTIONS.md, section \"Handle a canvas request\".",
+    `Workflow: ${WORKFLOW}, section "Handle a canvas request".`,
 ].join(" ");
 
 /** The release version from the extension's package.json, or null if it cannot be read. */
@@ -148,7 +152,8 @@ export function createCanvasOptions({
             + "save the image and its view to docs/diagrams (publish_diagram), or the view alone (save_view), "
             + "and read or report on requests the user made from the panel (get_change_request, report_interaction), "
             + "tying before and after renders of a change to its request (submit_manifests with requestId and role). "
-            + "Full workflow: .github/extensions/cloud-architecture-designer/AGENT-INSTRUCTIONS.md.",
+            + "The diagram shows declared, client-rendered configuration, not live cluster state. "
+            + `Full workflow: ${WORKFLOW}.`,
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         actions: [
             {
@@ -306,12 +311,6 @@ export function createCanvasOptions({
                     // One workspace root per instance: the session's working directory. The host does not
                     // list workspace folders, so a multi-root workspace uses the folder the session started in.
                     workspaceRoot: ctx.session?.workingDirectory ?? null,
-                    environment: {
-                        node: process.version,
-                        platform: `${process.platform}-${process.arch}`,
-                        sdkPath: process.env.COPILOT_SDK_PATH ?? null,
-                        workingDirectory: ctx.session?.workingDirectory ?? null,
-                    },
                 }).start();
                 instances.set(ctx.instanceId, pending);
                 pending.catch(() => instances.delete(ctx.instanceId));

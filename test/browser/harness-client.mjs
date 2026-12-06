@@ -28,8 +28,8 @@ async function post(path, body) {
  *   submit(path)        submit_manifests with a workspace-relative contract path
  *   close()
  */
-export async function openCanvas({ workspace = ROOT, session = "none" } = {}) {
-    const { instanceId, url } = await post("/open", { workspace, session });
+export async function openCanvas({ workspace = ROOT, session = "none", assets = "installed" } = {}) {
+    const { instanceId, url } = await post("/open", { workspace, session, assets });
     const agent = (name, input) => post("/action", { instanceId, name, input });
     return {
         instanceId,

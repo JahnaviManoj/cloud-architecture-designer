@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { resolveIconRef } from "./icons.mjs";
 import { findSvgProblems } from "./svg-safety.mjs";
-import { WorkerJobs, CodedError, ASSETS_HINT } from "./worker-jobs.mjs";
+import { WorkerJobs, CodedError } from "./worker-jobs.mjs";
+import { EXTENSION_DIR, installCommand, installHint } from "./extension-dir.mjs";
 
 export const DEFAULT_RENDER_TIMEOUT_MS = 15_000;
 const WORKER_URL = new URL("./render-worker.mjs", import.meta.url);
@@ -16,8 +17,22 @@ const BUNDLED_PACKAGES = [
     { name: "yaml", key: "yamlVersion" },
 ];
 
-/** Confirms the bundled Viz.js renderer and YAML parser are installed next to the extension. */
-export function checkRendererAssets({ resolveFrom = import.meta.url } = {}) {
+/** The exact versions package.json pins, by package name, or {} if it cannot be read. */
+export function pinnedVersions(packageUrl = new URL("../package.json", import.meta.url)) {
+    try {
+        const deps = JSON.parse(readFileSync(packageUrl, "utf8")).dependencies;
+        return deps && typeof deps === "object" ? deps : {};
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * Confirms the bundled Viz.js renderer and YAML parser are installed next to the extension.
+ * Missing packages fail the check; installed versions that differ from the pinned ones pass
+ * it with a warning, because diagrams may then differ from images published before.
+ */
+export function checkRendererAssets({ resolveFrom = import.meta.url, pinned = pinnedVersions(), dir = EXTENSION_DIR } = {}) {
     const require = createRequire(resolveFrom);
     const found = { ok: true };
     const missing = [];
@@ -38,13 +53,28 @@ export function checkRendererAssets({ resolveFrom = import.meta.url } = {}) {
             missing.push(name);
         }
     }
-    if (!missing.length) return found;
-    return {
-        ok: false,
-        code: "RENDERER_ASSETS_MISSING",
-        message: `Bundled dependencies were not found: ${missing.join(", ")}.`,
-        hint: ASSETS_HINT,
-    };
+    const hint = installHint(dir);
+    if (missing.length) {
+        return {
+            ok: false,
+            code: "RENDERER_ASSETS_MISSING",
+            message: `Bundled dependencies were not found: ${missing.join(", ")}.`,
+            hint,
+            command: installCommand(dir),
+        };
+    }
+    const differ = BUNDLED_PACKAGES
+        .filter(({ name, key }) => typeof pinned[name] === "string" && pinned[name] !== found[key])
+        .map(({ name, key }) => `${name} ${found[key]} (expected ${pinned[name]})`);
+    if (differ.length) {
+        found.warning = {
+            code: "RENDERER_VERSION_DIFFERS",
+            message: `Installed versions differ from the pinned ones: ${differ.join(", ")}. Diagrams may differ from images published before.`,
+            hint,
+            command: installCommand(dir),
+        };
+    }
+    return found;
 }
 
 /** Graphviz layout jobs on one worker per canvas instance. */

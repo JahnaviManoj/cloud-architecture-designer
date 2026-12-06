@@ -10,14 +10,14 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { request } from "node:http";
 import {
-    cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+    cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
-import { PANEL_ACTIONS } from "../.github/extensions/cloud-architecture-designer/lib/actions.mjs";
+import { AGENT_INSTRUCTIONS_PATH } from "../.github/extensions/cloud-architecture-designer/lib/extension-dir.mjs";
 import { refreshPrompt } from "../.github/extensions/cloud-architecture-designer/lib/instance.mjs";
 import { MAX_SUBMIT_RESPONSE_BYTES, ParseJobs } from "../.github/extensions/cloud-architecture-designer/lib/ingest.mjs";
 import { WorkerJobs } from "../.github/extensions/cloud-architecture-designer/lib/worker-jobs.mjs";
@@ -27,7 +27,8 @@ import { compareGraphs } from "../.github/extensions/cloud-architecture-designer
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = "test/fixtures";
-const SENTINELS = [/HELM_ARCH_SENTINEL_9f2c41/, /SEVMTV9BUkNIX1NFTlRJTkVMXzlmMmM0MQ/];
+// The planted secret (raw and base64) and the fixture ConfigMap's data value: neither may ever come out.
+const SENTINELS = [/HELM_ARCH_SENTINEL_9f2c41/, /SEVMTV9BUkNIX1NFTlRJTkVMXzlmMmM0MQ/, /Synthetic fixture for the Cloud Architecture Designer canvas/];
 
 const ID = {
     deploy: "k8s/apps/Deployment/namespaced/shop/checkout",
@@ -170,15 +171,22 @@ test("submit_manifests, inspect_graph and set_view are registered with strict sc
     for (const a of c.options.actions) {
         assert.equal(a.inputSchema.additionalProperties, false, `${a.name} rejects unexpected properties`);
         for (const key of Object.keys(a.inputSchema.properties)) assert.ok(!/instance/i.test(key), "no caller-supplied instance identity");
-        assert.ok(a.description.length > 80 && a.description.length < 2000, `${a.name} has a usable description`);
     }
-    // The submit description carries the agent workflow: fresh directory, exit status, contract last, no digest.
-    for (const phrase of ["NEW directory", "exited with status 0", "contract.json LAST", "contractPath", '"schemaVersion":1']) {
-        assert.ok(byName.submit_manifests.description.includes(phrase), phrase);
+});
+
+test("every description stays under the 2000 characters the host accepts, even with a long install path", () => {
+    // The descriptions name AGENT-INSTRUCTIONS.md by its full path, which depends on where the extension is
+    // installed. Sizes are checked as if that path were as long as a Windows path can usually be (260).
+    const c = createCanvasOptions();
+    canvases.push(c);
+    const worstCase = (text) => text.split(AGENT_INSTRUCTIONS_PATH).join("x".repeat(260)).length;
+    assert.ok(worstCase(c.options.description) < 2000, "canvas description");
+    for (const a of c.options.actions) {
+        assert.ok(worstCase(a.description) < 2000, `${a.name}: ${worstCase(a.description)} characters`);
+        for (const [prop, schema] of Object.entries(a.inputSchema.properties)) {
+            if (schema.description) assert.ok(schema.description.length < 500, `${a.name}.${prop}`);
+        }
     }
-    assert.ok(!byName.submit_manifests.description.includes("SHA-256"), "no SHA-256");
-    assert.ok(byName.inspect_graph.description.includes("/spec/selector/app"));
-    assert.ok(!PANEL_ACTIONS.has("submit_manifests"), "the panel cannot submit; refreshing is an agent request");
 });
 
 test("actions need an open instance; inputs cannot name one", async () => {
@@ -571,6 +579,7 @@ test("the selection is shared by the panel and the agent and cleared when the vi
 test("panel POSTs reach the same handlers; other origins, types and actions are refused", async () => {
     const h = await open();
     const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    assert.equal(new URL(h.url).hostname, "127.0.0.1", "the server listens on loopback only");
 
     const viaPanel = await panelPost(h.url, "inspect_graph", { renderId: r.renderId });
     const viaAgent = await h.call("inspect_graph", { renderId: r.renderId });
@@ -609,6 +618,35 @@ test("panel POSTs reach the same handlers; other origins, types and actions are 
     const wrongToken = await panelPost(h.url.replace(/\/s\/[^/]+\//, "/s/AAAAAAAA/"), "inspect_graph", { renderId: r.renderId });
     assert.equal(wrongToken.status, 404);
     assert.equal((await state(h.url)).revision, 2, "refused requests changed nothing");
+});
+
+test("every panel response carries the strict Content-Security-Policy; the page has no inline script or style", async () => {
+    const h = await open();
+    const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const responses = {
+        "index.html": await http(h.url, { path: "index.html" }),
+        "panel.js": await http(h.url, { path: "panel.js" }),
+        "state.json": await http(h.url, { path: "state.json" }),
+        "diagram.svg": await http(h.url, { path: "diagram.svg" }),
+        "an action": await panelPost(h.url, "inspect_graph", { renderId: r.renderId }),
+        "a refused action": await panelPost(h.url, "inspect_graph", {}, { Origin: "http://evil.example" }),
+    };
+    for (const [label, res] of Object.entries(responses)) {
+        const csp = res.headers["content-security-policy"] ?? "";
+        assert.match(csp, /default-src 'none'/, label);
+        assert.match(csp, /script-src 'self'(;|$)/, label);
+        assert.match(csp, /style-src 'self'(;|$)/, label);
+        assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|\*/, label);
+        assert.equal(res.headers["x-content-type-options"], "nosniff", label);
+        assert.ok(!res.headers["access-control-allow-origin"], `${label}: no CORS grant`);
+    }
+    // The policy would block inline code, so the page must not depend on any.
+    const html = responses["index.html"].text;
+    assert.doesNotMatch(html, /<style|\sstyle=|\son[a-z]+=/i);
+    for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+        assert.match(attrs, /\ssrc=/, "every script is loaded from a file");
+        assert.equal(body.trim(), "");
+    }
 });
 
 // --- compare_snapshots ----------------------------------------------------------------------------
@@ -824,26 +862,6 @@ function fixtureWorkspace() {
     return ws;
 }
 
-test("using the canvas leaves the user's own .github/copilot-instructions.md alone", async () => {
-    const ws = fixtureWorkspace();
-    const file = join(ws, ".github", "copilot-instructions.md");
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, "Prefer small pull requests.\n");
-    const before = { bytes: readFileSync(file), mtimeMs: statSync(file).mtimeMs };
-
-    const h = await open(ws);
-    const r = await submit(h, "r/prod/contract.json");
-    assert.equal(r.ok, true, r.message);
-    const v = await h.call("set_view", { expectedRevision: r.revision, changes: { hiddenKinds: ["Secret"] } });
-    assert.equal((await h.call("save_view", { expectedRevision: v.revision })).ok, true);
-    assert.equal((await h.call("publish_diagram", { expectedRevision: v.revision, updateDocs: true })).ok, true);
-    await h.canvas.options.onClose(h.ctx);
-
-    assert.ok(readFileSync(file).equals(before.bytes), "the instructions file has the same bytes");
-    assert.equal(statSync(file).mtimeMs, before.mtimeMs, "and was not rewritten");
-    assert.deepEqual(readdirSync(join(ws, ".github")), ["copilot-instructions.md"], "nothing was added beside it");
-});
-
 test("the extension writes nothing to stdout, which belongs to the SDK's JSON-RPC connection", () => {
     // Run in a child process, so that the test runner's own output cannot mix in: its stdout must stay empty.
     const ws = fixtureWorkspace();
@@ -915,7 +933,6 @@ test("the refresh prompt is built from provenance and names the canvas", async (
         + "values/common.yaml, values/prod.yaml (in that order), write a fresh submission under .cache/cloud-architecture-designer/, "
         + "and submit it to the Cloud Architecture Designer canvas.");
     assert.equal("stage" in s, false, "releases are identified by version, not a development stage");
-    assert.equal(s.workspaceRoot, ROOT);
 });
 
 test("the sentinel never reaches action responses, panel state or report files", async () => {

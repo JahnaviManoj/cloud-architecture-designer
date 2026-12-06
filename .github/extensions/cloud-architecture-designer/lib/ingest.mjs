@@ -18,7 +18,7 @@ import { dirname } from "node:path";
 import { WorkerJobs } from "./worker-jobs.mjs";
 import { parseContract } from "./contract.mjs";
 import { displayPath, readWorkspaceFile, realWorkspaceRoot, resolveRelative } from "./paths.mjs";
-import { DEFAULT_PARSE_LIMITS } from "./manifests.mjs";
+import { DEFAULT_PARSE_LIMITS } from "./parse-limits.mjs";
 import { SCOPE_MAP_VERSION } from "./kubernetes.mjs";
 import { DEFAULT_MAX_EDGES, DEFAULT_MAX_EVIDENCE, DEFAULT_MAX_SELECTOR_CHECKS } from "./graph.mjs";
 import { MAX_RETAINED_DIAGNOSTICS, boundDiagnostics, sortDiagnostics } from "./diagnostics.mjs";

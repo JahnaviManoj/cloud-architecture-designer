@@ -7,7 +7,7 @@
 // or the native host lifecycle; those are checked by hand in VS Code.
 //
 //   GET  /ready                                   200 once the harness is listening (no token)
-//   POST /open   { workspace?, session? }         -> { instanceId, url }   (workspace defaults to the repository)
+//   POST /open   { workspace?, session?, assets? } -> { instanceId, url }   (workspace defaults to the repository)
 //   POST /action { instanceId, name, input }      -> the action's JSON result
 //   POST /close  { instanceId }                   -> { closed: true|false }
 //
@@ -29,6 +29,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
+import { installCommand, installHint } from "../.github/extensions/cloud-architecture-designer/lib/extension-dir.mjs";
 import { FakeSession } from "../test/fake-session.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,6 +49,14 @@ let clockOffset = 0;
 const canvasSets = {
     none: createCanvasOptions(),
     fake: createCanvasOptions({ session: fake, sendClock: () => Date.now() + clockOffset }),
+    // assets: "missing" opens a canvas as it starts before `npm ci`: its dependency check failed.
+    missing: createCanvasOptions({
+        rendererCheck: {
+            ok: false, code: "RENDERER_ASSETS_MISSING", message: "Bundled dependencies were not found: @viz-js/viz, yaml.",
+            hint: installHint(String.raw`C:\Example Folder\cloud-architecture-designer`),
+            command: installCommand(String.raw`C:\Example Folder\cloud-architecture-designer`),
+        },
+    }),
 };
 const contexts = new Map(); // instanceId -> { ctx, canvas }
 let next = 1;
@@ -61,8 +70,10 @@ function tokenMatches(candidate) {
 }
 
 const routes = {
-    async open({ workspace, session = "none" } = {}) {
-        const canvas = Object.hasOwn(canvasSets, session) ? canvasSets[session] : null;
+    async open({ workspace, session = "none", assets = "installed" } = {}) {
+        if (assets !== "installed" && assets !== "missing") throw httpError(400, "assets must be installed or missing");
+        if (assets === "missing" && session !== "none") throw httpError(400, "assets missing is only available without a session");
+        const canvas = assets === "missing" ? canvasSets.missing : session === "none" || session === "fake" ? canvasSets[session] : null;
         if (!canvas) throw httpError(400, "session must be none or fake");
         const dir = resolve(workspace ?? ROOT);
         if (!existsSync(dir) || !statSync(dir).isDirectory()) throw httpError(400, "workspace must be an existing folder");

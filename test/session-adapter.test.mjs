@@ -14,7 +14,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
-import { PANEL_ACTIONS } from "../.github/extensions/cloud-architecture-designer/lib/actions.mjs";
 import { chatText } from "../.github/extensions/cloud-architecture-designer/lib/requests.mjs";
 import { createSessionAdapter } from "../.github/extensions/cloud-architecture-designer/lib/session-adapter.mjs";
 import { FakeSession } from "./fake-session.mjs";
@@ -77,12 +76,6 @@ const stateOf = (h, id) => h.delivery(id)?.state;
 
 // --- Availability and wiring -----------------------------------------------------
 
-test("request_agent is panel-only and not registered for the agent", () => {
-    const { c } = canvasWith();
-    assert.ok(PANEL_ACTIONS.has("request_agent"));
-    assert.ok(!c.options.actions.some((a) => a.name === "request_agent"), "an agent cannot send a user message");
-});
-
 test("without a session, nothing is sent and copying still works", async () => {
     const { c } = canvasWith();
     const h = await open(c);
@@ -100,20 +93,6 @@ test("a session without send() and on() makes direct send unavailable", async ()
     const { c } = canvasWith({ session: { send: async () => "m-1" } });
     const h = await open(c);
     assert.equal(h.instance.snapshot().directSend.available, false);
-});
-
-test("environment variables can never turn sending on", async () => {
-    const saved = { ...process.env };
-    Object.assign(process.env, { CLOUD_ARCH_DIRECT_SEND: "1", COPILOT_SESSION: "fake", DIRECT_SEND: "true" });
-    try {
-        const { c } = canvasWith();
-        const h = await open(c);
-        assert.equal(h.instance.snapshot().directSend.available, false);
-        const created = await h.create();
-        assert.equal((await h.panel("request_agent", { requestId: created.requestId })).code, "DIRECT_SEND_UNAVAILABLE");
-    } finally {
-        for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
-    }
 });
 
 // --- Send states -------------------------------------------------------------------

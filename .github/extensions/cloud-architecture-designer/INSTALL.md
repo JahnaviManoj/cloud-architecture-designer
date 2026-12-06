@@ -6,14 +6,14 @@ The Cloud Architecture Designer canvas draws Kubernetes manifests as an inspecta
 
 | For | You need |
 | --- | --- |
-| The extension | VS Code desktop with Copilot, and the setting `chat.canvases.enabled` turned on. Tested with VS Code 1.144.1 and its bundled Copilot SDK. The extension runs on the Node.js that the Copilot host provides (tested with v24.22.1). It needs **no** Helm, Python, Graphviz or network access: the renderer (Viz.js, Graphviz compiled to WebAssembly) and the YAML parser are included. |
+| The extension | VS Code desktop with Copilot, and the setting `chat.canvases.enabled` turned on. Tested with VS Code 1.144.1 and its bundled Copilot SDK. The extension runs on the Node.js that the Copilot host provides (tested with v24.22.1). Once `npm ci` has installed its two pinned dependencies (step 2 below: the renderer, Viz.js with Graphviz compiled to WebAssembly, and the YAML parser), it needs **no** Helm, Python, Graphviz or network access. |
 | Rendering charts | **Helm**, but only on the agent's side: Copilot runs `helm template` in your terminal. Tested with Helm v4.3.1. |
 
 ## Install
 
 1. Copy the folder `.github/extensions/cloud-architecture-designer/` into the same place in your repository. It holds this file, the code, the panel and the icons.
-2. In the copied folder, run `npm ci` once. It installs the two pinned dependencies (the renderer and the YAML parser) exactly as recorded in its `package-lock.json`.
-3. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there, and the canvas writes its temporary report files there.
+2. In the copied folder, run `npm ci` once. It installs the two pinned dependencies (the renderer and the YAML parser) exactly as recorded in its `package-lock.json`. If you forget, the canvas still opens and shows a **Setup needed** box with the command to copy, `npm ci --prefix "<the extension folder>"`.
+3. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there, and the canvas writes its temporary report files there. See [Rendered files](#rendered-files).
 4. If you want published diagrams in your docs, create `docs/architecture.md` with one marker pair per release and profile:
    ```markdown
    <!-- cloud-architecture-designer:<release>-<profile>:start -->
@@ -49,6 +49,16 @@ Publishing writes two files that belong together: the image, `docs/diagrams/<rel
 
 The view file makes the view reproducible, not the image bytes. Those also depend on the extension's renderer version, the Helm version and the chart. The file's `generator` block records the versions that wrote it, and `submit_manifests` reports `generatorMatches`.
 
+## Rendered files
+
+Copilot renders each chart into a new folder under `.cache/cloud-architecture-designer/`. Helm's output can contain **real secret values** from your values files, so treat these folders like the values files themselves. Git-ignoring `.cache/` keeps them out of commits, but does not encrypt or remove them.
+
+- Copilot deletes each render folder as soon as the canvas has received it. The canvas keeps what it needs in memory and never reads the folder again.
+- The canvas's own report files, in `.cache/cloud-architecture-designer/reports/`, hold only sanitized details (never Secret values) and are deleted when the canvas closes.
+- To remove anything left over, for example after an interrupted chat, delete `.cache/cloud-architecture-designer/` while the canvas is closed.
+
 ## Uninstall
 
-Delete `.github/extensions/cloud-architecture-designer/` and reload the VS Code window.
+1. Delete `.github/extensions/cloud-architecture-designer/`.
+2. Delete `.cache/cloud-architecture-designer/`, which may hold leftover rendered manifests (see [Rendered files](#rendered-files)).
+3. Reload the VS Code window.

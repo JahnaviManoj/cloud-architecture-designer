@@ -146,6 +146,19 @@ function renderSnapshot(s) {
     );
 }
 
+$("copy-setup").addEventListener("click", async () => {
+    const box = $("setup-command");
+    try {
+        await navigator.clipboard.writeText(box.value);
+        $("setup-message").textContent = "Copied.";
+    } catch {
+        // Clipboard access can be blocked inside the host; leave the text selected instead.
+        box.focus();
+        box.select();
+        $("setup-message").textContent = "Selected. Press Ctrl+C (or Cmd+C) to copy.";
+    }
+});
+
 $("copy-prompt").addEventListener("click", async () => {
     const box = $("refresh-prompt");
     const text = box.value;
@@ -753,11 +766,15 @@ function comparisonParts(c) {
     return parts;
 }
 
-/** What the canvas itself received and checked for a change or refresh request. */
-function verifiedBox(r, s) {
+/**
+ * What the canvas itself received and checked for a change or refresh request.
+ * Copilot renders the baseline: the canvas checks the commit ID it is labelled
+ * with, not how it was rendered, so the box says "checked", never "verified".
+ */
+function checkedBox(r, s) {
     const life = r.lifecycle;
-    const box = el("div", { className: "box verified", attrs: { role: "group", "aria-labelledby": `verified-${r.requestId}` } });
-    box.append(el("h4", { text: "Verified by the canvas", attrs: { id: `verified-${r.requestId}` } }));
+    const box = el("div", { className: "box checked", attrs: { role: "group", "aria-labelledby": `checked-${r.requestId}` } });
+    box.append(el("h4", { text: "Checked by the canvas", attrs: { id: `checked-${r.requestId}` } }));
     const b = life.baseline;
     box.append(el("p", {
         text: b.status === "captured"
@@ -786,6 +803,14 @@ function verifiedBox(r, s) {
         box.append(el("p", {
             text: `Baseline received (${what}).${base.renderId === s?.renderId ? "" : " Not shown."} `
                 + `Render ${base.renderId}, submitted by Copilot as the baseline for this request.`,
+        }));
+    }
+    if (base) {
+        box.append(el("p", {
+            className: "muted small provenance",
+            text: base.chosen
+                ? "The baseline render and its revision are supplied by Copilot; the canvas has not checked them."
+                : "The baseline render is supplied by Copilot; the canvas checks its commit ID, not how it was rendered.",
         }));
     }
     if (life.baselineNeeded && life.followUpText) {
@@ -861,7 +886,7 @@ function requestItem(r, retained) {
     } else if (current?.renderId && r.target.renderId !== current.renderId) {
         parts.push(el("p", { className: "note", text: `The diagram now shows another render. This request is about ${r.target.label} in render ${r.target.renderId}.` }));
     }
-    if (r.lifecycle) parts.push(verifiedBox(r, current));
+    if (r.lifecycle) parts.push(checkedBox(r, current));
     parts.push(reportedBox(r));
     const tools = el("div", { className: "tools" });
     if (retained.has(r.target.renderId) && current?.renderId && r.target.renderId !== current.renderId) {
@@ -1102,13 +1127,19 @@ function render(s) {
         ...(s.errorDetailsPath ? [listItem(`Full list: ${s.errorDetailsPath}`, "muted")] : []),
     );
 
+    // Missing dependencies: the setup box shows the install command; the error line keeps only the code and message.
+    const command = s.error?.command ?? null;
+    $("setup").hidden = !command;
+    if ($("setup-command").value !== (command ?? "")) {
+        $("setup-command").value = command ?? "";
+        $("setup-message").textContent = "";
+    }
     const error = $("error");
     error.hidden = !s.error;
-    error.textContent = s.error ? `${s.error.code}: ${s.error.message}${s.error.hint ? " " + s.error.hint : ""}` : "";
+    error.textContent = s.error ? `${s.error.code}: ${s.error.message}${s.error.hint && !command ? " " + s.error.hint : ""}` : "";
 
     $("version").textContent = s.version ? `Version ${s.version}` : "";
     $("revision").textContent = String(s.revision);
-    $("port").textContent = String(s.server.port);
     $("renderer").textContent = s.renderer.ok
         ? `Viz.js ${s.renderer.vizVersion}` + (s.renderer.graphvizVersion ? ` · Graphviz ${s.renderer.graphvizVersion}` : "")
         : "Missing";
@@ -1122,14 +1153,6 @@ function render(s) {
     renderRequests(s);
     renderPublish(s);
     renderCompare(s);
-
-    $("environment").replaceChildren(
-        fact("Node.js", s.environment.node),
-        fact("Platform", s.environment.platform),
-        fact("Workspace root (session working directory)", s.workspaceRoot ?? "none"),
-        fact("Report files", s.reportsDirectory ?? "none written yet"),
-        fact("Copilot SDK path", s.environment.sdkPath),
-    );
 }
 
 /** Fetches the state as JSON, failing after REQUEST_TIMEOUT_MS or when aborted. */

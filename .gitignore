@@ -3,3 +3,4 @@ node_modules/
 plans/
 test-results/
 playwright-report/
+dist/

@@ -33,11 +33,6 @@ export class ReportStore {
         this.#workspaceRoot = workspaceRoot;
     }
 
-    /** Workspace-relative path of this instance's report directory, or null before the first write. */
-    get directory() {
-        return this.#dir ? displayPath(this.#root, this.#dir) : null;
-    }
-
     #ensureDir() {
         if (this.#dir) return this.#dir;
         const root = realWorkspaceRoot(this.#workspaceRoot);

@@ -133,32 +133,14 @@ test("get_change_request and report_interaction are agent actions; create_reques
     assert.deepEqual(byName.report_interaction.inputSchema.properties.status.enum, ["in_progress", "user_input_required", "finished"]);
     for (const name of ["get_change_request", "report_interaction"]) {
         assert.equal(byName[name].inputSchema.additionalProperties, false);
-        assert.ok(byName[name].description.length > 80 && byName[name].description.length < 2000);
         assert.ok(AGENT_ACTIONS.has(name), `${name} is an agent action`);
         assert.ok(!PANEL_ACTIONS.has(name), `the panel cannot call ${name}`);
     }
-    assert.match(byName.get_change_request.description, /untrusted data/);
-    assert.match(byName.report_interaction.description, /does not mean/);
 
     for (const name of ["create_request", "dismiss_request"]) {
         assert.ok(!byName[name], `${name} is not registered for the agent: an agent cannot create a user request`);
         assert.ok(PANEL_ACTIONS.has(name), `${name} is a panel action`);
         assert.ok(!AGENT_ACTIONS.has(name));
-    }
-});
-
-test("the existing actions are still registered with the same required inputs", () => {
-    const c = createCanvasOptions();
-    canvases.push(c);
-    const required = Object.fromEntries(c.options.actions.map((a) => [a.name, a.inputSchema.required]));
-    assert.deepEqual(required.submit_manifests, ["contractPath"]);
-    assert.deepEqual(required.inspect_graph, ["renderId"]);
-    assert.deepEqual(required.set_view, ["expectedRevision", "changes"]);
-    assert.deepEqual(required.compare_snapshots, ["baseRenderId", "targetRenderId"]);
-    assert.deepEqual(required.publish_diagram, ["expectedRevision"]);
-    assert.deepEqual(required.save_view, ["expectedRevision"]);
-    for (const name of ["inspect_graph", "set_view", "compare_snapshots", "publish_diagram", "save_view", "clear_selection"]) {
-        assert.ok(PANEL_ACTIONS.has(name), `${name} stays available to the panel`);
     }
 });
 

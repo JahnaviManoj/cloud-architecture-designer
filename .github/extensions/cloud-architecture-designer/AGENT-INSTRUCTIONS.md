@@ -17,7 +17,10 @@ This repository has the Copilot canvas **Cloud Architecture Designer**, that dra
    ```sh
    helm template <release> <chart> --namespace <ns> --dry-run=client --include-crds -f <values-1> -f <values-2> > <dir>/manifests.yaml
    ```
-   **On Windows, run the redirect through `cmd`:** `cmd /c "helm template ... > <dir>\manifests.yaml"`. Windows PowerShell's `>` writes UTF-16, which the canvas rejects.
+   **On Windows, run the redirect through `cmd`:** `cmd /c "helm template ... > <dir>\manifests.yaml"`. Windows PowerShell 5.1's `>` re-encodes Helm's output (by default to UTF-16), which the canvas rejects. If a path has spaces, quote it inside the `cmd /c "…"` string with backtick-escaped quotes:
+   ```powershell
+   cmd /c "helm template <release> `"<chart path>`" ... > `"<dir>\manifests.yaml`""
+   ```
 4. Check the exit status. If Helm failed, explain the error and **do not submit**: never submit partial output or an empty file.
 5. Write `contract.json` **last**, in the same directory (example values shown):
    ```json
@@ -35,6 +38,11 @@ This repository has the Copilot canvas **Cloud Architecture Designer**, that dra
    `release` and `profile` must match `^[a-z][a-z0-9-]{0,39}$`. No other fields are allowed. Use `sourceRevision: null` unless you know the exact source snapshot, and remember that a commit hash does not describe uncommitted changes.
 6. Call `submit_manifests` with `contractPath`, the workspace-relative path to `contract.json`. Keep the returned `renderId` and `revision`.
    - For a change or refresh request from the panel, also pass `requestId` and `role` (see [Handle a canvas request](#handle-a-canvas-request)). Otherwise pass only `contractPath`.
+   - `RENDERER_ASSETS_MISSING` means the canvas's two libraries are not installed yet. The `hint` gives the exact command, `npm ci --prefix "<extension folder>"`. Show it to the user and run it only if they agree; never install or change anything in the extension folder on your own. After it runs, the window must be reloaded (**Developer: Reload Window**); then render and submit again.
+   - A `RENDERER_VERSION_DIFFERS` warning means the installed libraries are not the pinned versions, so the image may differ from earlier published ones. Tell the user and show the command in the warning; the diagram is still drawn.
+7. **Delete the render directory** once `submit_manifests` has returned, whether it succeeded or failed. `manifests.yaml` can hold real secret values from the chart's values files, and the canvas never reads the directory again: it keeps what it needs in memory.
+   - After a failed submission you may first read the files to find the problem; delete the directory before you render again, into a new one.
+   - Delete only the directory you created for this render, inside `.cache/cloud-architecture-designer/`. Never delete `.cache/cloud-architecture-designer/reports/` (the canvas's own report files, which it removes when it closes) or anything outside `.cache/cloud-architecture-designer/`.
 
 ## Explain, inspect and change the view
 
@@ -46,7 +54,7 @@ This repository has the Copilot canvas **Cloud Architecture Designer**, that dra
   - On `STALE_REVISION`, the canvas moved on: a new submission arrived, or the user switched renders in the panel (for example with "Show the request's render again"). The error response's `renderId` is the active render and its `revision` the current one: check that the active render is still the one you meant before you retry with that revision.
 - **Reading full details:** when a response has `detailsPath`, the complete details are in that workspace JSON file. Read it with your file tools.
   - `diagnosticCount` is always the full number of diagnostics. A report keeps at most 1000; `diagnosticsRetainedTruncated: true` means more were produced than it lists.
-- **What the canvas shows:** the diagram is declared, client-rendered configuration, not the state of a cluster. Secret and ConfigMap contents are never read.
+- **What the canvas shows:** the diagram is declared, client-rendered configuration, not the state of a cluster. Secret and ConfigMap values are dropped when the manifest is parsed, so they are never available to you or shown.
 
 ## Compare submissions
 
@@ -96,20 +104,21 @@ The user can select an item in the panel and press **Ask Copilot**, **Suggest a 
    - `slots`: the `renderId`s of the baseline and working tree received so far.
    - `comparison`: filled in by the canvas once both are received (step 7).
 5. **Render the baseline** (change requests), the chart as it is in `baseline.commit`:
-   1. Create a temporary checkout of that commit **outside the workspace**, so the user's files are not touched:
+   1. Create a temporary checkout of that commit **outside the workspace**, so the user's files are not touched. Use a folder name that does not exist yet, ending in a random part (for example `cloud-arch-baseline-7f3a9c`); check it does not exist first:
       ```sh
-      git worktree add --detach <system temp dir>/cloud-arch-baseline-<n> <baseline.commit>
+      git worktree add --detach <system temp dir>/cloud-arch-baseline-<random> <baseline.commit>
       ```
-   2. If the chart has dependencies that are not committed, run `helm dependency build` in the checkout, and tell the user first, because it may use the network.
+      Never run `git reset`, `git checkout`, `git stash` or `git clean` in the user's working tree: everything for the baseline happens in the temporary checkout.
+   2. If the chart has dependencies that are not committed, run `helm dependency build` in the checkout, and tell the user first, because it may use the network. If the chart lives in a Git submodule, run `git submodule update --init` **inside the checkout only**, also after telling the user.
    3. Render the chart and values files **from the checkout**, into a new directory **inside the workspace** as usual (keep the Windows `cmd /c` redirect).
    4. In `contract.json`, write the same `chart` and `values` paths as for the working tree (relative to the repository, not the temporary folder), and set `sourceRevision` to the full commit from `lifecycle.baseline.commit`.
-   5. Call `submit_manifests` with `contractPath`, `requestId` and `role: "baseline"`. The canvas keeps the baseline but does not show it, so the user's diagram does not move.
-   6. Remove the checkout: `git worktree remove --force <system temp dir>/cloud-arch-baseline-<n>`.
+   5. Call `submit_manifests` with `contractPath`, `requestId` and `role: "baseline"`. The canvas keeps the baseline but does not show it, so the user's diagram does not move. Then delete the render directory (step 7 of [Render and submit a chart](#render-and-submit-a-chart)).
+   6. **Always** remove the checkout, also when an earlier step failed: `git worktree remove --force <system temp dir>/cloud-arch-baseline-<random>`. If that fails, run `git worktree prune` and tell the user the folder's path, so they can delete it.
 6. **Render the working tree** (change and refresh requests), the files as they are now:
    1. Run `helm lint` on the chart and report its result.
    2. Render with the same release, namespace, values files in the same order and the same flags as the baseline, into a new directory.
    3. Write `sourceRevision: null` in `contract.json`.
-   4. Call `submit_manifests` with `contractPath`, `requestId` and `role: "working_tree"`. The canvas shows it and clears the request's "Potentially stale" marker.
+   4. Call `submit_manifests` with `contractPath`, `requestId` and `role: "working_tree"`. The canvas shows it and clears the request's "Potentially stale" marker. Then delete the render directory.
 
    `ASSOCIATION_REJECTED` means the render does not fit the request (another release or profile, a baseline with the wrong `sourceRevision`, a working tree with one set). Nothing changed: fix the render and submit again.
 7. **Read the comparison.** Once both renders are in, the canvas compares them itself. The second `submit_manifests` response gives it as `association.comparison`, and `get_change_request` as `lifecycle.comparison`:
@@ -127,7 +136,7 @@ Never run `helm install`, `helm upgrade` or anything else that changes a cluster
 - Call `publish_diagram` with the latest `revision`. A `STALE_REVISION` error has the same meaning as for `set_view`, and the user may have switched renders: check that the active render is the one to publish before you retry. With no `target`, the image goes to `docs/diagrams/<release>-<profile>.svg`. Any `target` must be an `.svg` below `docs/diagrams/`.
 - Pass `updateDocs: true` only when the user wants `docs/architecture.md` updated. The canvas replaces only the lines between its `<!-- cloud-architecture-designer:<release>-<profile>:start -->` and `:end -->` markers.
   - Report `docsStatus`.
-  - If it is `missing_or_ambiguous` or `conflict`, give the user the returned `markdown` snippet. Do not add markers or edit the page yourself unless asked.
+  - If it is `missing_or_ambiguous` or `conflict`, give the user the returned `markdown` snippet and ask before you create `docs/architecture.md` or add markers. Asking to update the docs is not permission to create the file.
 - Publishing the same revision again writes identical bytes and never adds a second embed.
 
 ## Saved views

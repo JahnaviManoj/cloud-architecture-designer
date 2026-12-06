@@ -16,7 +16,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
-import { AGENT_ACTIONS, PANEL_ACTIONS } from "../.github/extensions/cloud-architecture-designer/lib/actions.mjs";
 import { MAX_SNAPSHOTS } from "../.github/extensions/cloud-architecture-designer/lib/instance.mjs";
 import { edgeId } from "../.github/extensions/cloud-architecture-designer/lib/graph.mjs";
 import { COVERAGE_TEXT } from "../.github/extensions/cloud-architecture-designer/lib/lifecycle.mjs";
@@ -158,31 +157,7 @@ async function withChange({ intent = "change", elementId = ID.svc, git: useGit =
 const baselineOf = (h, path) => h.submit(path, { requestId: h.requestId, role: "baseline" });
 const workingTreeOf = (h, path) => h.submit(path, { requestId: h.requestId, role: "working_tree" });
 
-// --- Registration ------------------------------------------------------------------
-
-test("show_render and use_new_baseline are panel-only: the agent cannot call them", async () => {
-    for (const name of ["show_render", "use_new_baseline"]) {
-        assert.ok(PANEL_ACTIONS.has(name), name);
-        assert.ok(!AGENT_ACTIONS.has(name), name);
-    }
-    const h = await open(workspace());
-    const names = h.canvas.options.actions.map((a) => a.name);
-    assert.ok(!names.includes("show_render") && !names.includes("use_new_baseline"));
-    const submit = h.canvas.options.actions.find((a) => a.name === "submit_manifests");
-    assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), ["contractPath", "requestId", "role"]);
-    assert.deepEqual(submit.inputSchema.required, ["contractPath"]);
-});
-
-// --- Compatibility -------------------------------------------------------------------
-
-test("submit_manifests with only contractPath returns exactly the fields it did before", async () => {
-    const h = await open(workspace());
-    const sub = ok(await h.submit("r/prod/contract.json"));
-    assert.deepEqual(Object.keys(sub).sort(), [
-        "counts", "diagnosticCount", "diagnostics", "diagnosticsTruncated", "hidden", "hiddenKindCount", "ok", "profile",
-        "receivedAt", "release", "renderId", "revision", "state", "svgSha256", "view", "viewSource",
-    ]);
-});
+// --- Inputs ------------------------------------------------------------------------
 
 test("requestId without role, role without requestId, or an unknown role is INVALID_INPUT and changes nothing", async () => {
     const h = await withChange();

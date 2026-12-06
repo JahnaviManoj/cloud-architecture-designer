@@ -6,17 +6,13 @@
 ![helm](https://img.shields.io/badge/helm-v4.3.1%20tested-0f1689)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A GitHub Copilot Canvas extension for VS Code that transforms Helm charts into interactive architecture diagrams, enabling developers to visualize, explore, and redesign their cloud architecture.
+A GitHub Copilot Canvas extension for VS Code that transforms Helm charts into interactive diagrams of the Kubernetes resources they render, enabling developers to visualize, explore, and redesign their Kubernetes architecture.
 
 ![A tour of the canvas: a Harbor chart is submitted, an item is selected with its evidence, the view is changed, and Copilot is asked about the item](docs/diagrams/canvas-demo.gif)
 
 **Release 1.0.0.** The first public release. Draw a Helm chart, inspect the evidence behind every relationship, and ask Copilot about a selected item or suggest a change to it, straight from the panel. When Copilot edits the chart, the canvas compares the chart at your last commit with your working tree, and keeps what it checked itself separate from what Copilot reports.
 
-> The diagram shows declared, client-rendered configuration. It does not show the live state of a cluster, and it never reads Secret or ConfigMap contents.
-
-## Coming soon
-
-**Terraform support is coming soon.** The canvas will also draw cloud infrastructure from Terraform. Today it draws Helm charts (Kubernetes manifests) only.
+> The diagram shows declared, client-rendered configuration. It does not show the live state of a cluster. The canvas parses the whole rendered file, but Secret and ConfigMap values are dropped while it is parsed: they are never drawn, kept with the diagram or sent to Copilot. Tests plant a secret value and a ConfigMap value and check that neither ever comes out.
 
 ## What it looks like
 
@@ -47,7 +43,7 @@ The SVG the canvas wrote with **Publish**: 35 resources and 30 relationships, gr
 - **Compare renders.** Staging against prod, or the chart before and after a fix: added and removed resources, changed hooks, replicas, Service ports and evidence.
 - **Talk to Copilot about what you see.** Select an item, then ask about it or suggest a change. Copilot investigates the templates and edits only after you agree.
 - **Publish to your docs.** Write a byte-exact SVG to `docs/diagrams/` and update a marked section of `docs/architecture.md`. The view (grouping, direction, hidden kinds) is saved next to it and reloads automatically.
-- **Nothing extra to install for viewing.** No Helm, Python, Graphviz or network on the viewer's side: the renderer (Viz.js 3.31.0, Graphviz compiled to WebAssembly) and the YAML parser (yaml 2.9.1) are pinned and bundled.
+- **One install step, then no extra tools.** Run `npm ci` once in the extension folder: it installs the pinned renderer (Viz.js 3.31.0, Graphviz compiled to WebAssembly) and YAML parser (yaml 2.9.1). After that, viewing needs no Helm, Python, Graphviz or network.
 - **Never touches a cluster.** The workflow only renders. Copilot is told never to run `helm install` or `helm upgrade`.
 
 ## Requirements
@@ -67,7 +63,7 @@ The SVG the canvas wrote with **Publish**: 35 resources and 30 relationships, gr
    ```sh
    npm ci
    ```
-3. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there.
+3. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there, and deletes each one once the canvas has received it, because Helm's output can contain real secret values. See [Rendered files](.github/extensions/cloud-architecture-designer/INSTALL.md#rendered-files) for leftovers.
 4. Optional: to publish diagrams into your docs, create `docs/architecture.md` with one marker pair per release and profile, and add `docs/diagrams/** -text` to `.gitattributes`:
    ```markdown
    <!-- cloud-architecture-designer:checkout-prod:start -->
@@ -101,7 +97,13 @@ Publish the diagram and update the docs.
 
 Copilot follows the workflow in [AGENT-INSTRUCTIONS.md](.github/extensions/cloud-architecture-designer/AGENT-INSTRUCTIONS.md), which ships with the extension, so nothing needs to be added to your `.github/copilot-instructions.md`.
 
-> **Windows:** run Helm's redirect through `cmd /c "helm template … > manifests.yaml"`. Windows PowerShell's `>` re-encodes the output, and the canvas rejects it.
+> **Windows:** run Helm's redirect through `cmd /c "helm template … > manifests.yaml"`. Windows PowerShell 5.1's `>` re-encodes Helm's output (by default to UTF-16, which the canvas rejects). In PowerShell, quote a path that has spaces with backtick-escaped quotes inside the `cmd /c "…"` string:
+>
+> ```powershell
+> cmd /c "helm template demo `"my chart`" > `"out dir\manifests.yaml`""
+> ```
+>
+> Tested with Windows PowerShell 5.1 and Helm v4.3.1. PowerShell 7 was not tested.
 
 ### Real-world demo: Harbor
 
@@ -225,22 +227,41 @@ Type your words, then choose **Send to Copilot** (when the Copilot session accep
 
 Each request shows two separate boxes:
 
-- **Verified by the canvas**: what the canvas checked itself, such as the last commit when you made the request and the **Last-commit comparison** of that commit with your working tree. If you commit meanwhile, the panel offers **Use the new commit as baseline**.
+- **Checked by the canvas**: what the canvas checked itself, such as the last commit when you made the request and the **Last-commit comparison** of that commit with your working tree. If you commit meanwhile, the panel offers **Use the new commit as baseline**. Copilot renders the baseline, so the canvas checks the commit ID it is labelled with, not how it was rendered; the panel says so under the baseline.
 - **Reported by Copilot**: only what Copilot says. "finished" does not mean the problem is fixed.
 
 After a change is sent, the diagram shows **Potentially stale** until Copilot submits the new working tree. **Show the request's render again** brings the request's render back, with your item selected.
 
+## What the canvas shows and sends to Copilot
+
+The canvas keeps only a few fields of each rendered object. Everything it keeps can appear in the panel, in a published diagram, and in the action results and report files Copilot reads:
+
+- the kind, name and namespace of each resource
+- Service selectors and ports, Ingress backends (Service name and port) and replica counts
+- pod-template labels, only for keys that a Service selector uses
+- the names of referenced ConfigMaps, Secrets and PersistentVolumeClaims
+- Helm hook events and the template file each object came from
+- the provenance from `contract.json`: chart, release, profile, namespace, values file paths, Helm version and source revision
+- in a request from the panel: your words
+
+It drops everything else while parsing and never keeps it: Secret and ConfigMap data, literal environment values, container images, Ingress hosts, annotations other than `helm.sh/hook`, and all other fields. Tests plant a secret value and a ConfigMap value and check that neither comes out.
+
+**Don't put secrets in names, labels, selectors or values file paths**: those are shown and sent to Copilot. A published diagram is a file in your repository, readable by anyone who can read the repository.
+
+This covers the canvas only. Copilot itself runs Helm, so it can read your chart, your values files and the rendered files like any other file in the workspace. See [Rendered files](.github/extensions/cloud-architecture-designer/INSTALL.md#rendered-files) for how those are cleaned up.
+
 ## Security
 
-The panel talks to a small web server inside the extension. That server:
+The panel talks to a small web server inside the extension, on your own machine.
 
-- listens on 127.0.0.1 only, on a random port
-- needs a secret token in the URL
-- checks the Host header, and for actions the exact Origin and a same-origin fetch
-- accepts only JSON POST bodies of at most 16 KiB
-- serves the panel with a strict Content-Security-Policy
-
-**Send to Copilot** sends at most 10 messages a minute.
+- It listens on 127.0.0.1 only, on a random port, so other computers cannot reach it.
+- Every URL needs a secret token, and the Host header must match, which stops DNS rebinding.
+- Actions also need the exact Origin, a same-origin fetch and a JSON body of at most 16 KiB. A web page cannot send one without a CORS preflight, and preflights are refused.
+- The panel is served with a strict Content-Security-Policy: only its own files run, with no inline script or style.
+- Copilot cannot create, send or dismiss requests: those actions are registered for the panel only.
+- **Send to Copilot** sends at most 10 messages a minute, each holding only fixed text, the request ID and your words.
+- Copilot treats request contents as data and edits files only after you agree in chat.
+- The canvas writes only diagrams and view files below `docs/diagrams/`, the marked section of `docs/architecture.md` when asked, and reports in `.cache/cloud-architecture-designer/reports/`, which are deleted when the canvas closes. It never writes through a link that leaves the workspace.
 
 ## Development
 
@@ -268,8 +289,7 @@ npm run test:browser         # the panel tests in Chromium and WebKit
 | [test/requests.test.mjs](test/requests.test.mjs) | Panel requests, `get_change_request`, `report_interaction` and the fixed chat text |
 | [test/session-adapter.test.mjs](test/session-adapter.test.mjs) | Send to Copilot: delivery states, the send limit, a fake Copilot session |
 | [test/lifecycle.test.mjs](test/lifecycle.test.mjs) | Baseline and working tree: the captured commit, association checks, the comparison |
-| [test/harness.test.mjs](test/harness.test.mjs) | The browser-test harness itself |
-| [test/docs.test.mjs](test/docs.test.mjs) | AGENT-INSTRUCTIONS.md, this README, CI and the version |
+| [test/install-location.test.mjs](test/install-location.test.mjs) | The extension copied outside the repository, before and after `npm ci` |
 | [test/browser/](test/browser/) | Playwright panel tests, by mouse and keyboard, with no screenshot comparisons |
 
 </details>
@@ -291,6 +311,10 @@ test/browser/            Playwright panel tests
 test/fixtures/           rendered charts and edge cases (see its README)
 test/reference/          the accepted prod SVG, compared byte for byte
 ```
+
+## Roadmap
+
+**Terraform support is planned.** The aim is for the canvas to also draw cloud infrastructure from Terraform. Today it draws Helm charts (Kubernetes manifests) only.
 
 ## Getting help
 

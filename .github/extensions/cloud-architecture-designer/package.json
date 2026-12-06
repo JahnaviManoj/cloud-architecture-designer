@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Render-only Copilot canvas for agent-rendered Kubernetes manifests.",
+  "description": "Copilot canvas that draws Helm-rendered Kubernetes manifests as an inspectable architecture diagram (declared configuration, not live cluster state).",
   "main": "extension.mjs",
   "dependencies": {
     "@viz-js/viz": "3.31.0",
