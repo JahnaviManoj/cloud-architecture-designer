@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-    chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+    chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -596,6 +596,30 @@ test("a docs/diagrams link that leaves the workspace is refused; no action takes
     assert.deepEqual(Object.keys(schemas.save_view.properties), ["expectedRevision"]);
     assert.ok(!Object.keys(schemas.publish_diagram.properties).some((k) => /view/i.test(k)));
     assert.equal((await h2.call("publish_diagram", { expectedRevision: 1, viewPath: "docs/diagrams/x.view.yaml" })).code, "INVALID_INPUT");
+});
+
+test("a docs/diagrams folder swapped for a link while a publish waits receives nothing", async (t) => {
+    const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-vf-out-")));
+    temps.push(outside);
+    const ws = workspace();
+    mkdirSync(join(ws, "docs", "diagrams"), { recursive: true });
+    const spare = join(ws, "docs", "diagrams-link");
+    try {
+        symlinkSync(outside, spare, process.platform === "win32" ? "junction" : "dir");
+    } catch (err) {
+        t.skip(`cannot create links here: ${err.code}`);
+        return;
+    }
+    const h = await open(ws);
+    await submit(h, "prod");
+    // After the folder was checked, before the image is written.
+    h.instance.hooks.beforeImageWrite = () => {
+        renameSync(join(ws, "docs", "diagrams"), join(ws, "docs", "diagrams-old"));
+        renameSync(spare, join(ws, "docs", "diagrams"));
+    };
+    const pub = await h.call("publish_diagram", { expectedRevision: 1 });
+    assert.equal(pub.code, "PATH_OUTSIDE_WORKSPACE", pub.message);
+    assert.deepEqual(readdirSync(outside), []);
 });
 
 test("a docs page or view file that is a named pipe never stalls the extension", { skip: process.platform === "win32" && "named pipes (FIFOs) do not exist on Windows" }, async () => {

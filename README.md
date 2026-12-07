@@ -263,7 +263,8 @@ The panel talks to a small web server inside the extension, on your own machine.
 - Copilot cannot create, send or dismiss requests: those actions are registered for the panel only.
 - **Send to Copilot** sends at most 10 messages a minute, each holding only fixed text, the request ID and your words.
 - Copilot treats request contents as data and edits files only after you agree in chat.
-- The canvas writes only diagrams and view files below `docs/diagrams/`, the marked section of `docs/architecture.md` when asked, and reports in `.cache/cloud-architecture-designer/reports/`, which are deleted when the canvas closes. It never writes through a link that leaves the workspace.
+- The canvas writes only diagrams and view files below `docs/diagrams/`, the marked section of `docs/architecture.md` when asked, `.cache/cloud-architecture-designer/.gitignore` if it is missing, and reports in `.cache/cloud-architecture-designer/reports/`, which are deleted when the canvas closes. It never reads or writes through a link that leaves the workspace.
+- A file or folder swapped for such a link while the canvas uses it is caught too: an opened file must be the one at its checked path, and a folder is checked again right before each write. Node.js cannot open a file relative to a checked folder, so a window of microseconds between that last check and the operation remains.
 
 ## Development
 

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { request } from "node:http";
 import {
-    cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+    cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -19,7 +19,8 @@ import {
     DEFAULT_LIMITS, ParseJobs, fitResponse,
 } from "../.github/extensions/cloud-architecture-designer/lib/ingest.mjs";
 import { parseManifest } from "../.github/extensions/cloud-architecture-designer/lib/manifests.mjs";
-import { CACHE_GITIGNORE } from "../.github/extensions/cloud-architecture-designer/lib/reports.mjs";
+import { CACHE_GITIGNORE, ReportStore } from "../.github/extensions/cloud-architecture-designer/lib/reports.mjs";
+import { readWorkspaceFile } from "../.github/extensions/cloud-architecture-designer/lib/paths.mjs";
 import {
     resourceId, splitApiVersion, isValidLabelKey, BUILTIN_SCOPES,
 } from "../.github/extensions/cloud-architecture-designer/lib/kubernetes.mjs";
@@ -465,6 +466,50 @@ test("RFC 3339 timestamps", () => {
 });
 
 // --- Paths and links -------------------------------------------------------------
+
+/**
+ * Prepares `rel` in `ws` to be swapped for a link to `target`: the link is made at a spare name now
+ * (null when links cannot be made here), and the returned function swaps it into place.
+ */
+function swapForLink(ws, rel, target) {
+    const spare = join(ws, `${rel}-link`);
+    try {
+        // A directory junction needs no elevation on Windows; elsewhere this is a directory symlink.
+        symlinkSync(target, spare, process.platform === "win32" ? "junction" : "dir");
+    } catch {
+        return null;
+    }
+    return () => {
+        renameSync(join(ws, rel), join(ws, `${rel}-old`));
+        renameSync(spare, join(ws, rel));
+    };
+}
+
+test("a folder swapped for a link between the checks and the open is not read", async (t) => {
+    const ws = tempWorkspace();
+    const outside = tempWorkspace();
+    writeSubmission(ws, "run", "inside\n");
+    writeSubmission(outside, "run", "outside: secret\n");
+    const swap = swapForLink(ws, "run", join(outside, "run"));
+    if (!swap) return t.skip("cannot create links here");
+    assert.throws(() => readWorkspaceFile(ws, join(ws, "run", "manifests.yaml"), { maxBytes: 1000, field: "manifestPath", beforeOpen: swap }),
+        (e) => e.code === "FILE_READ_FAILED" && /replaced/.test(e.message));
+});
+
+test("report files are not written or deleted through a report folder swapped for a link", async (t) => {
+    const ws = tempWorkspace();
+    const outside = tempWorkspace();
+    const store = new ReportStore(ws);
+    const name = store.write("first.json", { n: 1 }).split("/").at(-2); // .cache/cloud-architecture-designer/reports/<name>/first.json
+    mkdirSync(join(outside, name));
+    writeFileSync(join(outside, name, "keep.txt"), "keep");
+    const swap = swapForLink(join(ws, ".cache", "cloud-architecture-designer"), "reports", outside);
+    if (!swap) return t.skip("cannot create links here");
+    swap();
+    assert.throws(() => store.write("second.json", { n: 2 }), (e) => e.code === "WRITE_FAILED");
+    store.dispose();
+    assert.deepEqual(readdirSync(join(outside, name)), ["keep.txt"], "nothing written or deleted outside");
+});
 
 test("a link inside the workspace that points outside it is rejected", async (t) => {
     const ws = tempWorkspace();
