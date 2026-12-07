@@ -108,8 +108,8 @@ test("the serializer writes a fixed layout", () => {
         VIEW_FILE_COMMENT,
         "schemaVersion: 1",
         "diagram:",
-        "  release: checkout",
-        "  profile: prod",
+        '  release: "checkout"',
+        '  profile: "prod"',
         "view:",
         "  groupBy: namespace",
         "  direction: LR",
@@ -127,6 +127,14 @@ test("the serializer writes a fixed layout", () => {
     assert.match(empty, /\n {2}hiddenKinds: \[\]\ngenerator:\n {2}extension: "1\.1\.0"\n$/, "empty list as []; unknown and unsafe versions omitted");
     const none = serializeViewFile({ ...PROD, view: DEFAULT, generator: { extension: null } }).toString();
     assert.ok(none.endsWith("  hiddenKinds: []\n") && !none.includes("generator"), "no generator when no version is known");
+});
+
+test("release and profile names YAML could misread read back as the same names", () => {
+    for (const owner of [{ release: "true", profile: "null" }, { release: "false", profile: "no" }]) {
+        const bytes = serializeViewFile({ ...owner, view: DEFAULT, generator: {} });
+        assert.deepEqual(parseViewFile(bytes, { path: PROD_FILE, owner }).diagram, owner);
+        assert.doesNotThrow(() => assertReplaceable(bytes, { path: PROD_FILE, owner }), "a second save may replace it");
+    }
 });
 
 test("every view survives a round trip, including kinds YAML could misread", () => {
@@ -943,6 +951,24 @@ test("an existing image whose view file names this release and profile is replac
     assert.equal(sha256(read(ws, "docs/diagrams/checkout-prod.svg")), pub.svgSha256);
 });
 
+test("this diagram's view file does not vouch for another existing image", async () => {
+    const other = "docs/diagrams/payments-prod.svg";
+    const ws = workspace({ [other]: "<svg>payments</svg>" });
+    const h = await open(ws);
+    await submit(h, "prod");
+    assert.equal((await h.call("publish_diagram", { expectedRevision: 1 })).viewFileStatus, "written");
+    const before = stamp(ws, other);
+
+    const pub = await h.call("publish_diagram", { expectedRevision: 1, target: other });
+    assert.equal(pub.code, "VIEW_FILE_OWNER_MISMATCH");
+    assert.deepEqual(stamp(ws, other), before, "the other diagram's image is untouched");
+
+    // A new file is fine, and so is publishing it again from the same render.
+    const fresh = "docs/diagrams/checkout-copy.svg";
+    assert.equal((await h.call("publish_diagram", { expectedRevision: 1, target: fresh })).ok, true);
+    assert.equal((await h.call("publish_diagram", { expectedRevision: 1, target: fresh })).ok, true);
+});
+
 test("a protected view file also refuses a custom target and leaves the docs page alone", async () => {
     const docs = "# Architecture\n\n<!-- cloud-architecture-designer:checkout-prod:start -->\nold\n<!-- cloud-architecture-designer:checkout-prod:end -->\n";
     const ws = workspace({ "docs/architecture.md": docs });
@@ -983,6 +1009,25 @@ test("an oversized or unreadable view file is left alone", async (t) => {
         chmodSync(join(ws, PROD_FILE), 0o644);
     }
     assert.ok(read(ws, PROD_FILE).equals(fixture("valid-lr-hidden")));
+});
+
+test("a view file that cannot be checked fails the submission without an absolute path", async (t) => {
+    if (process.platform === "win32" || process.getuid?.() === 0) {
+        t.skip("needs POSIX permissions and a user other than root");
+        return;
+    }
+    const ws = workspace();
+    put(ws, PROD_FILE, fixture("valid-lr-hidden"));
+    const dir = join(ws, "docs", "diagrams");
+    chmodSync(dir, 0o600); // listable, but nothing inside can be looked up
+    try {
+        const h = await open(ws);
+        const res = await submit(h, "prod");
+        assert.equal(res.code, "FILE_READ_FAILED");
+        assert.ok(!res.message.includes(ws) && !JSON.stringify(h.instance.snapshot()).includes(ws), res.message);
+    } finally {
+        chmodSync(dir, 0o755);
+    }
 });
 
 test("a newer version is recognized even where the strict parser fails", async () => {
