@@ -371,6 +371,14 @@ test("contract validation rejects unknown, missing and malformed fields with poi
     const base = { schemaVersion: 1, manifestPath: "manifests.yaml", provenance: provenance() };
     const parse = (value) => parseContract(Buffer.from(typeof value === "string" ? value : JSON.stringify(value)));
     assert.equal(parse(base).provenance.release, "checkout");
+    // Release names follow Helm's rule; profiles keep the canvas's own.
+    for (const release of ["2fa-service", "payments.eu", "r".repeat(53)]) {
+        assert.equal(parse({ ...base, provenance: provenance({ release }) }).provenance.release, release);
+    }
+    for (const release of ["-bad", "bad-", "a..b", ".a", "r".repeat(54)]) {
+        assert.throws(() => parse({ ...base, provenance: provenance({ release }) }),
+            (e) => e.diagnostics.some((d) => d.pointer === "/provenance/release"), release);
+    }
 
     const bad = [
         [{ ...base, extra: 1 }, "/extra", "CONTRACT_UNKNOWN_FIELD"],
@@ -565,6 +573,21 @@ test("YAML 1.2 core schema: yes/y/on and dates stay strings; values compare as t
     assert.deepEqual(svc.attributes.selector.matchLabels, { n: "1", on: "2026-01-01", y: "yes" });
     assert.deepEqual(pod.attributes.podTemplate.labels, { n: "1", on: "2026-01-01", y: "yes" });
     assert.equal(diagnostics.length, 0, "__proto__ is not a selector key, so it is dropped without a warning");
+});
+
+test("merge keys are read as Kubernetes reads them, within the alias limit", () => {
+    const yaml = [
+        "apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: web", "  labels: &web", "    app: web",
+        "spec:", "  selector:", "    matchLabels:", "      app: web", "  template:", "    metadata:", "      labels:",
+        "        <<: *web", "        tier: frontend",
+        "---", "apiVersion: v1", "kind: Service", "metadata:", "  name: web", "spec:", "  selector:", "    app: web",
+    ].join("\n");
+    const { resources } = parseManifest(Buffer.from(yaml), { defaultNamespace: "shop" });
+    const deployment = resources.find((r) => r.kind === "Deployment");
+    assert.deepEqual(deployment.attributes.podTemplate.labels, { app: "web" }, "the merged label is the one the Service selects");
+
+    const bomb = "a: &a {k: 1}\n" + Array.from({ length: 101 }, (_, i) => `b${i}:\n  <<: *a\n`).join("");
+    assert.throws(() => parseManifest(Buffer.from(bomb), { defaultNamespace: "shop" }), (e) => e.code === "LIMIT_EXCEEDED");
 });
 
 test("duplicate mapping keys in manifests are YAML errors", () => {

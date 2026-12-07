@@ -130,7 +130,8 @@ test("the serializer writes a fixed layout", () => {
 });
 
 test("release and profile names YAML could misread read back as the same names", () => {
-    for (const owner of [{ release: "true", profile: "null" }, { release: "false", profile: "no" }]) {
+    const owners = [{ release: "true", profile: "null" }, { release: "false", profile: "no" }, { release: "123", profile: "prod" }, { release: "1.5e3", profile: "prod" }];
+    for (const owner of owners) {
         const bytes = serializeViewFile({ ...owner, view: DEFAULT, generator: {} });
         assert.deepEqual(parseViewFile(bytes, { path: PROD_FILE, owner }).diagram, owner);
         assert.doesNotThrow(() => assertReplaceable(bytes, { path: PROD_FILE, owner }), "a second save may replace it");

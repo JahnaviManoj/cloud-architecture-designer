@@ -179,7 +179,8 @@ A submission is two files in a fresh directory inside the workspace, for example
 Required provenance fields:
 
 - `producer`: `helm` or `other`
-- `release` and `profile`: both must match `^[a-z][a-z0-9-]{0,39}$`
+- `release`: a valid Helm release name (at most 53 characters: lowercase letters, digits, `-` and `.`, starting and ending with a letter or digit)
+- `profile`: must match `^[a-z][a-z0-9-]{0,39}$`
 - `namespace`
 - `generatedAt`: an RFC 3339 timestamp
 - `mode`: `client` or `unknown`
