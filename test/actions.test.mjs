@@ -176,10 +176,11 @@ test("submit_manifests, inspect_graph and set_view are registered with strict sc
 
 test("every description stays under the 2000 characters the host accepts, even with a long install path", () => {
     // The descriptions name AGENT-INSTRUCTIONS.md by its full path, which depends on where the extension is
-    // installed. Sizes are checked as if that path were as long as a Windows path can usually be (260).
+    // installed. A VS Code 1.149 marketplace install on Windows gave a 277-character path, so sizes are checked
+    // as if it were 300 characters long.
     const c = createCanvasOptions();
     canvases.push(c);
-    const worstCase = (text) => text.split(AGENT_INSTRUCTIONS_PATH).join("x".repeat(260)).length;
+    const worstCase = (text) => text.split(AGENT_INSTRUCTIONS_PATH).join("x".repeat(300)).length;
     assert.ok(worstCase(c.options.description) < 2000, "canvas description");
     for (const a of c.options.actions) {
         assert.ok(worstCase(a.description) < 2000, `${a.name}: ${worstCase(a.description)} characters`);

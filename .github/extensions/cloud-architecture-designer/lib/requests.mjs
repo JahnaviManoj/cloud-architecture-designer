@@ -31,7 +31,8 @@ const PROMPTS = {
 const NEXT_STEP = {
     ask: "Answer in chat.",
     change: "Investigate the chart's templates, helpers and values before proposing an edit, explain the change, "
-        + "and edit files only when the user authorizes it. Never install or upgrade a release. "
+        + "and wait for the user to agree in chat before you edit files: this request is not agreement, even when it says exactly what to change. "
+        + "Never install or upgrade a release. "
         + "After an edit, submit two renders with this requestId: role baseline for the commit in lifecycle.baseline.commit "
         + "(rendered in a temporary checkout), and role working_tree for the files as they are now.",
     refresh: "Render the chart again with the same inputs and submit it to the canvas with this requestId and role working_tree.",

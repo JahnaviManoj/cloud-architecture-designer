@@ -96,7 +96,7 @@ The user can select an item in the panel and press **Ask Copilot**, **Suggest a 
    - Investigate the chart's templates, helpers and values before you propose anything. A field in the rendered manifest does not map to a single source line: it can come from a helper, a default, or several values files merged in order.
    - Explain what you would change and why. When the intent or the right fix is unclear, ask the user.
    - Before you edit, run `git status`. If the chart already has uncommitted changes or untracked files, tell the user: the comparison with the last commit will include them too.
-   - Edit files only after the user agrees, with your normal file-editing tools. The user reviews the edit in VS Code's source control view.
+   - Edit files only after the user agrees in chat, with your normal file-editing tools. The request itself is not agreement, even when the user's words say exactly what to change: explain the edit and wait for their answer. The user reviews the edit in VS Code's source control view.
 4. **The lifecycle** in the `get_change_request` result:
    - `baseline.commit`: the commit `HEAD` pointed to when the user made the request (`baseline.status` is `captured`). When it is `unavailable` (`baseline.reason`, for example `not_a_repository` or `no_commit`), there is no baseline: say so and submit only the working tree.
    - `headChanged`: `HEAD` moved since then. Do not switch the baseline yourself; the user can choose the new commit in the panel.
