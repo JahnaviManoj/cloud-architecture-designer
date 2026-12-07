@@ -63,13 +63,14 @@ The SVG the canvas wrote with **Publish**: 35 resources and 30 relationships, gr
    ```sh
    npm ci
    ```
-3. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there, and deletes each one once the canvas has received it, because Helm's output can contain real secret values. See [Rendered files](.github/extensions/cloud-architecture-designer/INSTALL.md#rendered-files) for leftovers.
-4. Optional: to publish diagrams into your docs, create `docs/architecture.md` with one marker pair per release and profile, and add `docs/diagrams/** -text` to `.gitattributes`:
+3. Optional: to publish diagrams into your docs, create `docs/architecture.md` with one marker pair per release and profile, and add `docs/diagrams/** -text` to `.gitattributes`:
    ```markdown
    <!-- cloud-architecture-designer:checkout-prod:start -->
    <!-- cloud-architecture-designer:checkout-prod:end -->
    ```
-5. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Cloud Architecture Designer** canvas.
+4. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Cloud Architecture Designer** canvas.
+
+Copilot renders charts into `.cache/cloud-architecture-designer/` and deletes each render once the canvas has received it, because Helm's output can contain real secret values. The canvas makes Git ignore that folder by itself. See [Rendered files](.github/extensions/cloud-architecture-designer/INSTALL.md#rendered-files) for leftovers.
 
 The full steps, including saved views and uninstalling, are in [INSTALL.md](.github/extensions/cloud-architecture-designer/INSTALL.md).
 

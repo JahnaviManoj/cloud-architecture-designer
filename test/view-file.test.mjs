@@ -37,7 +37,8 @@ const canvases = [];
 const temps = [];
 after(async () => {
     await Promise.all(canvases.map((c) => c.closeAll()));
-    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+    // Retries: on Windows a file can stay busy for a moment (antivirus, a worker that just exited).
+    for (const dir of temps) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");

@@ -13,14 +13,13 @@ The Cloud Architecture Designer canvas draws Kubernetes manifests as an inspecta
 
 1. Copy the folder `.github/extensions/cloud-architecture-designer/` into the same place in your repository. It holds this file, the code, the panel and the icons.
 2. In the copied folder, run `npm ci` once. It installs the two pinned dependencies (the renderer and the YAML parser) exactly as recorded in its `package-lock.json`. If you forget, the canvas still opens and shows a **Setup needed** box with the command to copy, `npm ci --prefix "<the extension folder>"`.
-3. Add `.cache/` to your `.gitignore`. Copilot writes rendered manifests there, and the canvas writes its temporary report files there. See [Rendered files](#rendered-files).
-4. If you want published diagrams in your docs, create `docs/architecture.md` with one marker pair per release and profile:
+3. If you want published diagrams in your docs, create `docs/architecture.md` with one marker pair per release and profile:
    ```markdown
    <!-- cloud-architecture-designer:<release>-<profile>:start -->
    <!-- cloud-architecture-designer:<release>-<profile>:end -->
    ```
    Also add `docs/diagrams/** -text` to `.gitattributes`, so published images and their view files keep their exact bytes and SHA-256.
-5. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Cloud Architecture Designer** canvas.
+4. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Cloud Architecture Designer** canvas.
 
 The agent workflow needs no setup. It ships in [AGENT-INSTRUCTIONS.md](AGENT-INSTRUCTIONS.md), and the canvas's action descriptions point Copilot to it. Copilot finds your chart from what you ask, or by looking for a `Chart.yaml`.
 
@@ -51,7 +50,9 @@ The view file makes the view reproducible, not the image bytes. Those also depen
 
 ## Rendered files
 
-Copilot renders each chart into a new folder under `.cache/cloud-architecture-designer/`. Helm's output can contain **real secret values** from your values files, so treat these folders like the values files themselves. Git-ignoring `.cache/` keeps them out of commits, but does not encrypt or remove them.
+Copilot renders each chart into a new folder under `.cache/cloud-architecture-designer/`. Helm's output can contain **real secret values** from your values files, so treat these folders like the values files themselves.
+
+- When the canvas opens in a workspace, it writes `.cache/cloud-architecture-designer/.gitignore` containing `*` if that file is missing, so Git ignores the whole folder without any setup. An existing file at that name is never replaced. Ignoring keeps the folders out of commits, but does not encrypt or remove them.
 
 - Copilot deletes each render folder as soon as the canvas has received it. The canvas keeps what it needs in memory and never reads the folder again.
 - The canvas's own report files, in `.cache/cloud-architecture-designer/reports/`, hold only sanitized details (never Secret values) and are deleted when the canvas closes.

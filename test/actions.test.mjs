@@ -47,7 +47,7 @@ const canvases = [];
 const temps = [];
 after(async () => {
     await Promise.all(canvases.map((c) => c.closeAll()));
-    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+    for (const dir of temps) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 let nextId = 1;
@@ -924,15 +924,18 @@ test("two instances are isolated; closing one leaves the other running", async (
     assert.equal((await http(b.url, { path: "state.json" })).status, 200);
 });
 
-test("the refresh prompt is built from provenance and names the canvas", async () => {
+test("the refresh prompt names only the render; Copilot reads its inputs from inspect_graph", async () => {
     const h = await open();
-    await submit(h, `${FIX}/rendered/prod/contract.json`);
+    const r = await submit(h, `${FIX}/rendered/prod/contract.json`);
     const s = await state(h.url);
-    assert.equal(s.refreshPrompt, refreshPrompt(s.snapshot.provenance));
-    assert.equal(s.refreshPrompt,
-        "Re-render the checkout Helm chart at charts/checkout for the prod profile in namespace shop with the values files "
-        + "values/common.yaml, values/prod.yaml (in that order), write a fresh submission under .cache/cloud-architecture-designer/, "
-        + "and submit it to the Cloud Architecture Designer canvas.");
+    assert.equal(s.refreshPrompt, refreshPrompt(r.renderId));
+    assert.ok(s.refreshPrompt.includes(r.renderId));
+    for (const path of ["charts/checkout", "values/common.yaml", "values/prod.yaml"]) {
+        assert.ok(!s.refreshPrompt.includes(path), `no repository path in the prompt: ${path}`);
+    }
+    const outline = await h.call("inspect_graph", { renderId: r.renderId });
+    assert.equal(outline.provenance.chart, "charts/checkout");
+    assert.deepEqual(outline.provenance.values, ["values/common.yaml", "values/prod.yaml"]);
     assert.equal("stage" in s, false, "releases are identified by version, not a development stage");
 });
 

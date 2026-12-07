@@ -19,6 +19,7 @@ import {
     DEFAULT_LIMITS, ParseJobs, fitResponse,
 } from "../.github/extensions/cloud-architecture-designer/lib/ingest.mjs";
 import { parseManifest } from "../.github/extensions/cloud-architecture-designer/lib/manifests.mjs";
+import { CACHE_GITIGNORE } from "../.github/extensions/cloud-architecture-designer/lib/reports.mjs";
 import {
     resourceId, splitApiVersion, isValidLabelKey, BUILTIN_SCOPES,
 } from "../.github/extensions/cloud-architecture-designer/lib/kubernetes.mjs";
@@ -42,7 +43,7 @@ const canvases = [];
 const temps = [];
 after(async () => {
     await Promise.all(canvases.map((c) => c.closeAll()));
-    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+    for (const dir of temps) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 let nextId = 1;
@@ -179,6 +180,27 @@ test("staging declares 1 replica; the broken-selector and missing-Secret variant
     assert.deepEqual(ids(instance.activeSnapshot), PROD_IDS.filter((id) => !id.includes("/Secret/")));
     const dep = instance.activeSnapshot.resources.find((r) => r.kind === "Deployment");
     assert.equal(dep.attributes.references[0].name, "checkout", "the dangling reference is kept for the graph to report");
+});
+
+test("the canvas makes Git ignore its folder and never replaces an existing .gitignore", async (t) => {
+    const ws = tempWorkspace();
+    await openInstance(ws);
+    const ignore = join(ws, ".cache", "cloud-architecture-designer", ".gitignore");
+    assert.equal(readFileSync(ignore, "utf8"), CACHE_GITIGNORE);
+
+    const own = tempWorkspace();
+    mkdirSync(join(own, ".cache", "cloud-architecture-designer"), { recursive: true });
+    writeFileSync(join(own, ".cache", "cloud-architecture-designer", ".gitignore"), "mine\n");
+    await openInstance(own);
+    assert.equal(readFileSync(join(own, ".cache", "cloud-architecture-designer", ".gitignore"), "utf8"), "mine\n");
+
+    // Git itself agrees, in a repository with no .gitignore of its own.
+    if (spawnSync("git", ["init", "-q"], { cwd: ws }).status !== 0) {
+        t.diagnostic("git is not available; the check-ignore step was skipped");
+        return;
+    }
+    const render = ".cache/cloud-architecture-designer/checkout-prod-001/manifests.yaml";
+    assert.equal(spawnSync("git", ["check-ignore", "-q", render], { cwd: ws }).status, 0, "a render file is ignored");
 });
 
 test("a snapshot survives deletion of its contract and manifest files", async () => {

@@ -37,7 +37,7 @@ const canvases = [];
 const temps = [];
 after(async () => {
     await Promise.all(canvases.map((c) => c.closeAll()));
-    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+    for (const dir of temps) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 /** A temporary workspace with the rendered fixtures under r/<case>/. Not a git repository. */
@@ -421,6 +421,15 @@ test("renders made with a different values order are inconclusive, with the reas
     const fields = cmp.inconclusive.map((d) => d.field).sort();
     assert.deepEqual(fields, ["producerVersion", "values"]);
     assert.ok(cmp.inconclusive.every((d) => typeof d.message === "string" && d.message.length > 0));
+});
+
+test("renders that both leave out the Helm version and render mode are inconclusive", async () => {
+    const h = await withChange();
+    const unknown = { producerVersion: undefined, mode: "unknown" }; // undefined: left out of contract.json
+    ok(await baselineOf(h, variant(h.ws, "prod", "base", { sourceRevision: h.head, ...unknown })));
+    ok(await workingTreeOf(h, variant(h.ws, "prod", "wt", unknown)));
+    const fields = (await h.req()).lifecycle.comparison.inconclusive.map((d) => d.field).sort();
+    assert.deepEqual(fields, ["mode", "producerVersion"]);
 });
 
 // --- Which diagram is shown ----------------------------------------------

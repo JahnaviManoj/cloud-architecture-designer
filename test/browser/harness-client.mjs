@@ -63,5 +63,5 @@ export function tempWorkspace(files = {}) {
 }
 
 export function removeTempWorkspaces() {
-    for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+    for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

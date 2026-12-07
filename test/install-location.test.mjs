@@ -26,7 +26,7 @@ const temps = [];
 const canvases = [];
 after(async () => {
     await Promise.all(canvases.map((c) => c.closeAll()));
-    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+    for (const dir of temps) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 /** A temporary folder whose name has a space, as user folders often do. */
