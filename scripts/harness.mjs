@@ -50,14 +50,19 @@ const canvasSets = {
     none: createCanvasOptions(),
     fake: createCanvasOptions({ session: fake, sendClock: () => Date.now() + clockOffset }),
     // assets: "missing" opens a canvas as it starts before `npm ci`: its dependency check failed.
-    missing: createCanvasOptions({
+    missing: missingAssets(String.raw`C:\Example Folder\cloud-architecture-designer`),
+    // assets: "missing-odd-path": the same, installed in a folder whose path a shell could misread.
+    "missing-odd-path": missingAssets(String.raw`C:\Users\Ana$(calc)\cloud-architecture-designer`),
+};
+
+function missingAssets(folder) {
+    return createCanvasOptions({
         rendererCheck: {
             ok: false, code: "RENDERER_ASSETS_MISSING", message: "Bundled dependencies were not found: @viz-js/viz, yaml.",
-            hint: installHint(String.raw`C:\Example Folder\cloud-architecture-designer`),
-            command: installCommand(String.raw`C:\Example Folder\cloud-architecture-designer`),
+            hint: installHint(folder), command: installCommand(folder), folder,
         },
-    }),
-};
+    });
+}
 const contexts = new Map(); // instanceId -> { ctx, canvas }
 let next = 1;
 
@@ -71,9 +76,9 @@ function tokenMatches(candidate) {
 
 const routes = {
     async open({ workspace, session = "none", assets = "installed" } = {}) {
-        if (assets !== "installed" && assets !== "missing") throw httpError(400, "assets must be installed or missing");
-        if (assets === "missing" && session !== "none") throw httpError(400, "assets missing is only available without a session");
-        const canvas = assets === "missing" ? canvasSets.missing : session === "none" || session === "fake" ? canvasSets[session] : null;
+        if (!["installed", "missing", "missing-odd-path"].includes(assets)) throw httpError(400, "assets must be installed, missing or missing-odd-path");
+        if (assets !== "installed" && session !== "none") throw httpError(400, "missing assets are only available without a session");
+        const canvas = assets !== "installed" ? canvasSets[assets] : session === "none" || session === "fake" ? canvasSets[session] : null;
         if (!canvas) throw httpError(400, "session must be none or fake");
         const dir = resolve(workspace ?? ROOT);
         if (!existsSync(dir) || !statSync(dir).isDirectory()) throw httpError(400, "workspace must be an existing folder");

@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
 import { checkRendererAssets } from "../.github/extensions/cloud-architecture-designer/lib/renderer.mjs";
-import { installCommand } from "../.github/extensions/cloud-architecture-designer/lib/extension-dir.mjs";
+import { installCommand, installHint } from "../.github/extensions/cloud-architecture-designer/lib/extension-dir.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const EXT = join(ROOT, ".github", "extensions", "cloud-architecture-designer");
@@ -93,6 +93,21 @@ test("installed outside the repository and before npm ci, the canvas starts and 
     // The panel's setup box gets the command on its own, ready to copy.
     assert.equal(out.error.code, "RENDERER_ASSETS_MISSING");
     assert.equal(out.error.command, command);
+});
+
+test("no install command is built for a folder path a shell could misread", () => {
+    for (const dir of [String.raw`C:\Users\Jahnavi Manoj\(work)\cloud-architecture-designer`, "/home/zoë/.copilot/cloud-architecture-designer"]) {
+        assert.equal(installCommand(dir), `npm ci --prefix "${dir}"`, dir);
+    }
+    for (const dir of [String.raw`C:\Users\Ana$(calc)\x`, "C:\\Users\\a`b\\x", String.raw`C:\Users\%USERNAME%\x`, '/home/a"b/x', "/home/a!b/x"]) {
+        assert.equal(installCommand(dir), null, dir);
+        const hint = installHint(dir);
+        assert.ok(hint.includes(dir) && !hint.includes("--prefix"), hint);
+    }
+    // The panel's setup box then gets only the folder.
+    const check = checkRendererAssets({ resolveFrom: pathToFileURL(join(tempDir("cloud arch empty"), "x.mjs")).href, dir: "/home/a$b/x" });
+    assert.equal(check.command, null);
+    assert.equal(check.folder, "/home/a$b/x");
 });
 
 test("the descriptions name the AGENT-INSTRUCTIONS.md of the copy they were loaded from", () => {

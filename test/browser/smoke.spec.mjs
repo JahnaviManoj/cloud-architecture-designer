@@ -4,13 +4,14 @@
 
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { openCanvas } from "./harness-client.mjs";
+import { openCanvas, removeTempWorkspaces, tempWorkspace } from "./harness-client.mjs";
 
 const PANEL_WIDTH = 420;
 const VERSION = JSON.parse(readFileSync(new URL("../../.github/extensions/cloud-architecture-designer/package.json", import.meta.url), "utf8")).version;
 
 const opened = [];
 test.afterEach(() => Promise.all(opened.splice(0).map((c) => c.close())));
+test.afterAll(() => removeTempWorkspaces());
 
 async function open(page) {
     const canvas = await openCanvas();
@@ -80,6 +81,46 @@ test("before npm ci, the panel opens and shows the install command to copy", asy
     expect(res.code).toBe("RENDERER_ASSETS_MISSING");
     expect(res.hint).toContain(command);
     expect(res.hint).toMatch(/only if they agree/);
+});
+
+test("before npm ci in a folder a shell could misread, the panel shows the folder instead of a command", async ({ page }) => {
+    await page.addInitScript(() => {
+        window.__copied = [];
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { window.__copied.push(text); } } });
+    });
+    const canvas = await openCanvas({ assets: "missing-odd-path" });
+    opened.push(canvas);
+    await page.setViewportSize({ width: PANEL_WIDTH, height: 1400 });
+    await page.goto(canvas.url);
+
+    const folder = String.raw`C:\Users\Ana$(calc)\cloud-architecture-designer`;
+    const setup = page.getByRole("region", { name: "Setup needed" });
+    await expect(setup.getByRole("textbox", { name: "Extension folder" })).toHaveValue(folder);
+    await expect(setup).toContainText("npm ci");
+    await expect(setup.getByRole("button", { name: "Copy command" })).toHaveCount(0);
+    await setup.getByRole("button", { name: "Copy folder path" }).click();
+    expect(await page.evaluate(() => window.__copied)).toEqual([folder]);
+
+    // Copilot is told the same, and gets no command to run.
+    const res = await canvas.submit("test/fixtures/rendered/prod/contract.json");
+    expect(res.hint).toContain(folder);
+    expect(res.hint).not.toContain("--prefix");
+});
+
+test("a view file of another release and profile is reported, and the diagram is still shown", async ({ page }) => {
+    const ws = tempWorkspace({
+        "docs/diagrams/checkout-prod.view.yaml": readFileSync(new URL("../fixtures/views/wrong-owner.view.yaml", import.meta.url)),
+    });
+    const canvas = await openCanvas({ workspace: ws });
+    opened.push(canvas);
+    await page.setViewportSize({ width: PANEL_WIDTH, height: 1400 });
+    await page.goto(canvas.url);
+    expect((await canvas.submit("r/prod/contract.json")).ok).toBe(true);
+
+    await expect(page.locator("#outline-count")).toHaveText("5 resources, the same as the image.");
+    const saved = page.getByRole("region", { name: "Saved view" });
+    await expect(saved).toContainText("belongs to release other, profile prod");
+    await expect(saved).toContainText("publishing and saving this diagram are refused");
 });
 
 test("with the libraries installed, the setup box stays hidden", async ({ page }) => {

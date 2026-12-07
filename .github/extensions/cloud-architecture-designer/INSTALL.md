@@ -44,7 +44,7 @@ Publishing writes two files that belong together: the image, `docs/diagrams/<rel
 - The next time that release and profile is shown in a new canvas, the saved view is applied automatically, before the diagram is first drawn.
 - Changing the view does not write the file. Only publishing and `save_view` (the panel's **Save view** button) do.
 - A kind the view hides stays hidden when the chart adds more resources of that kind.
-- A view file from a newer version of the extension, or one that belongs to another release and profile, is never overwritten.
+- A view file from a newer version of the extension, or one that belongs to another release and profile, is never overwritten. When two releases and profiles give the same file name (`checkout-api`/`prod` and `checkout`/`api-prod`), the second diagram is still shown, without the first one's view, and cannot be published until one of them is renamed.
 
 The view file makes the view reproducible, not the image bytes. Those also depend on the extension's renderer version, the Helm version and the chart. The file's `generator` block records the versions that wrote it, and `submit_manifests` reports `generatorMatches`.
 

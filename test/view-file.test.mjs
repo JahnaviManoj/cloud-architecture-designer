@@ -317,7 +317,6 @@ const INVALID = [
     ["two-documents", "VIEW_FILE_INVALID", "VIEW_FILE_SYNTAX"],
     ["alias", "VIEW_FILE_INVALID", "VIEW_FILE_SYNTAX"],
     ["generator-bad-chars", "VIEW_FILE_INVALID", "VIEW_FILE_FIELD_INVALID"],
-    ["wrong-owner", "VIEW_FILE_OWNER_MISMATCH"],
     ["bad-diagram-block", "VIEW_FILE_INVALID", "VIEW_FILE_UNKNOWN_FIELD"],
 ];
 
@@ -778,19 +777,29 @@ test("save_view is registered for the agent and allowed from the panel", () => {
 
 // --- Ownership and versions -----------------------------------------------------
 
-test("a file owned by another release and profile is never loaded or overwritten", async () => {
+test("a file owned by another release and profile is never loaded or overwritten, but the diagram is shown", async () => {
     const ws = workspace();
     const ab = await open(ws);
     await ab.call("submit_manifests", { contractPath: pairSubmission(ws, "a-b", "c") });
-    assert.equal((await ab.call("publish_diagram", { expectedRevision: 1 })).viewFileStatus, "written");
+    await ab.call("set_view", { expectedRevision: 1, changes: { direction: "LR" } });
+    assert.equal((await ab.call("publish_diagram", { expectedRevision: 2 })).viewFileStatus, "written");
     const rel = "docs/diagrams/a-b-c.view.yaml";
-    const before = stamp(ws, rel);
+    const before = { view: stamp(ws, rel), svg: stamp(ws, "docs/diagrams/a-b-c.svg") };
 
     const other = await open(ws);
     const res = await other.call("submit_manifests", { contractPath: pairSubmission(ws, "a", "b-c") });
-    assertRejected(res, "VIEW_FILE_OWNER_MISMATCH");
-    assert.ok(res.message.includes("release a-b, profile c") && res.message.includes("release a, profile b-c"), res.message);
-    assert.deepEqual(stamp(ws, rel), before);
+    assert.equal(res.ok, true, res.message);
+    assert.equal(res.viewSource, "default");
+    assert.equal(res.view.direction, "TB", "the other diagram's saved view is not applied");
+    const warning = res.diagnostics.find((d) => d.code === "VIEW_FILE_OWNER_MISMATCH");
+    assert.equal(warning?.severity, "warning", JSON.stringify(res.diagnostics));
+    assert.ok(warning.message.includes("release a-b, profile c") && warning.message.includes("release a, profile b-c"), warning.message);
+    assert.equal(viewOf(other).problem.code, "VIEW_FILE_OWNER_MISMATCH");
+    // Publishing and saving stay refused, and nothing is written.
+    assert.equal((await other.call("publish_diagram", { expectedRevision: 1, updateDocs: true })).code, "VIEW_FILE_OWNER_MISMATCH");
+    assert.equal((await other.call("save_view", { expectedRevision: 1 })).code, "VIEW_FILE_OWNER_MISMATCH");
+    assert.deepEqual({ view: stamp(ws, rel), svg: stamp(ws, "docs/diagrams/a-b-c.svg") }, before);
+    assert.ok(!existsSync(join(ws, "docs/architecture.md")), "the docs page was not created");
 
     // Created mid-session instead.
     const ws2 = workspace();
