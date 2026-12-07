@@ -10,9 +10,9 @@ A GitHub Copilot Canvas extension for VS Code that transforms Helm charts into i
 
 ![A tour of the canvas: a Harbor chart is submitted, an item is selected with its evidence, the view is changed, and Copilot is asked about the item](docs/diagrams/canvas-demo.gif)
 
-**Release 1.0.0.** The first public release. Draw a Helm chart, inspect the evidence behind every relationship, and ask Copilot about a selected item or suggest a change to it, straight from the panel. When Copilot edits the chart, the canvas compares the chart at your last commit with your working tree, and keeps what it checked itself separate from what Copilot reports.
+**Release 1.0.0.** The first public release. Draw a Helm chart, inspect every relationship, and ask Copilot about a selected item or suggest a change to it, straight from the panel. After you approve a suggested change, Copilot edits the chart and runs Helm to write the rendered manifests to your workspace. It tells the open Cloud Architecture Designer canvas in VS Code where to find those files. The canvas reads them and updates the diagram. If the canvas captured a Git commit when you made the request, Copilot also renders that commit so the canvas can compare the two submissions.
 
-> The diagram shows declared, client-rendered configuration. It does not show the live state of a cluster. The canvas parses the whole rendered file, but Secret and ConfigMap values are dropped while it is parsed: they are never drawn, kept with the diagram or sent to Copilot. Tests plant a secret value and a ConfigMap value and check that neither ever comes out.
+> The diagram shows declared, client-rendered configuration. The canvas parses the whole rendered file, but Secret and ConfigMap values are dropped while it is parsed: they are never drawn, kept with the diagram or sent to Copilot. Tests plant a secret value and a ConfigMap value and check that neither ever comes out.
 
 ## What it looks like
 

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Copilot canvas that draws Helm-rendered Kubernetes manifests as an inspectable architecture diagram (declared configuration, not live cluster state).",
+  "description": "Visualize, explore and redesign the Kubernetes architecture behind your Helm charts in a Copilot canvas.",
   "main": "extension.mjs",
   "dependencies": {
     "@viz-js/viz": "3.31.0",
