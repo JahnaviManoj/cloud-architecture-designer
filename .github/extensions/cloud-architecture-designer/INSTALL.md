@@ -52,9 +52,9 @@ The view file makes the view reproducible, not the image bytes. Those also depen
 
 Copilot renders each chart into a new folder under `.cache/cloud-architecture-designer/`. Helm's output can contain **real secret values** from your values files, so treat these folders like the values files themselves.
 
-- When the canvas opens in a workspace, it writes `.cache/cloud-architecture-designer/.gitignore` containing `*` if that file is missing, so Git ignores the whole folder without any setup. An existing file at that name is never replaced. Ignoring keeps the folders out of commits, but does not encrypt or remove them.
-
-- Copilot deletes each render folder as soon as the canvas has received it. The canvas keeps what it needs in memory and never reads the folder again.
+- When the canvas opens in a workspace, it writes `.cache/cloud-architecture-designer/.gitignore` containing `*` if that file is missing, so Git ignores the whole folder without any setup. An existing file at that name is never replaced. Ignoring keeps the folders out of commits, but does not encrypt or remove them. If Git still does not ignore the folder, each submission shows a `CACHE_NOT_IGNORED` warning: add `.cache/` to your `.gitignore`.
+- On macOS and Linux, Copilot renders with `umask 077`, and the canvas makes `.cache/cloud-architecture-designer/` readable only by you, so other accounts on the computer cannot open the renders. On Windows, the folder has the same permissions as your project folder: keep projects with secrets inside your user folder.
+- Copilot deletes each render folder as soon as the canvas has received it. The canvas keeps what it needs in memory and never reads the folder again. If Helm fails, Copilot deletes that folder without submitting it.
 - The canvas's own report files, in `.cache/cloud-architecture-designer/reports/`, hold only sanitized details (never Secret values) and are deleted when the canvas closes.
 - To remove anything left over, for example after an interrupted chat, delete `.cache/cloud-architecture-designer/` while the canvas is closed.
 

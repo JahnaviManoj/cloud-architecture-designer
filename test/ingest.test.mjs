@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { request } from "node:http";
 import {
-    cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
+    cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -202,6 +202,24 @@ test("the canvas makes Git ignore its folder and never replaces an existing .git
     }
     const render = ".cache/cloud-architecture-designer/checkout-prod-001/manifests.yaml";
     assert.equal(spawnSync("git", ["check-ignore", "-q", render], { cwd: ws }).status, 0, "a render file is ignored");
+
+    // A .gitignore that ignores nothing: each submission warns until Git ignores the folder.
+    const notIgnored = (res) => res.diagnostics.some((d) => d.code === "CACHE_NOT_IGNORED");
+    spawnSync("git", ["init", "-q"], { cwd: own });
+    cpSync(join(ROOT, "test", "fixtures", "rendered", "prod"), join(own, "prod"), { recursive: true });
+    const { instance } = await openInstance(own);
+    const first = await instance.ingest({ contractPath: "prod/contract.json" });
+    assert.equal(first.ok, true, first.message);
+    assert.ok(notIgnored(first), JSON.stringify(first.diagnostics));
+    writeFileSync(join(own, ".gitignore"), ".cache/\n");
+    assert.ok(!notIgnored(await instance.ingest({ contractPath: "prod/contract.json" })), "no warning once .cache/ is ignored");
+});
+
+test("on macOS and Linux the canvas's folder is readable only by its owner", { skip: process.platform === "win32" && "Windows has no POSIX permissions" }, async () => {
+    const ws = tempWorkspace();
+    mkdirSync(join(ws, ".cache", "cloud-architecture-designer"), { recursive: true, mode: 0o755 });
+    await openInstance(ws);
+    assert.equal(statSync(join(ws, ".cache", "cloud-architecture-designer")).mode & 0o777, 0o700);
 });
 
 test("a snapshot survives deletion of its contract and manifest files", async () => {
