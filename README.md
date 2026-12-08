@@ -34,7 +34,7 @@ Below the diagram: publish the image to `docs/diagrams/`, compare two submission
 
 The SVG the canvas wrote with **Publish**: 35 resources and 30 relationships, grouped by namespace and drawn top to bottom.
 
-[![Architecture diagram of the Harbor chart's prod profile: 35 resources and 30 relationships](docs/diagrams/harbor-prod.svg)](docs/diagrams/harbor-prod.svg)
+[![Architecture diagram of the Harbor chart's prod profile: 35 resources and 30 relationships](docs/diagrams/harbor.prod.svg)](docs/diagrams/harbor.prod.svg)
 
 ## Why use it
 
@@ -65,8 +65,8 @@ The SVG the canvas wrote with **Publish**: 35 resources and 30 relationships, gr
    ```
 3. Optional: to publish diagrams into your docs, create `docs/architecture.md` with one marker pair per release and profile, and add `docs/diagrams/** -text` to `.gitattributes`:
    ```markdown
-   <!-- cloud-architecture-designer:checkout-prod:start -->
-   <!-- cloud-architecture-designer:checkout-prod:end -->
+   <!-- cloud-architecture-designer:checkout.prod:start -->
+   <!-- cloud-architecture-designer:checkout.prod:end -->
    ```
 4. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Cloud Architecture Designer** canvas.
 
@@ -211,7 +211,7 @@ Copilot drives the canvas through eight actions. The panel's buttons use the sam
 | `set_view` | Changes `groupBy`, `direction` or `hiddenKinds`. |
 | `compare_snapshots` | Compares two of the last 10 submissions. Read-only. |
 | `publish_diagram` | Writes the SVG below `docs/diagrams/`, saves the view file and optionally updates the marked section of `docs/architecture.md`. |
-| `save_view` | Writes the current view to `docs/diagrams/<release>-<profile>.view.yaml` without publishing. |
+| `save_view` | Writes the current view to `docs/diagrams/<release>.<profile>.view.yaml` without publishing. |
 | `get_change_request` | Reads a request made from the panel: the intent, the user's words, the item and its evidence. Read-only. |
 | `report_interaction` | Optional: Copilot reports `in_progress`, `user_input_required` or `finished`. |
 

@@ -109,7 +109,7 @@ test("before npm ci in a folder a shell could misread, the panel shows the folde
 
 test("a view file of another release and profile is reported, and the diagram is still shown", async ({ page }) => {
     const ws = tempWorkspace({
-        "docs/diagrams/checkout-prod.view.yaml": readFileSync(new URL("../fixtures/views/wrong-owner.view.yaml", import.meta.url)),
+        "docs/diagrams/checkout.prod.view.yaml": readFileSync(new URL("../fixtures/views/wrong-owner.view.yaml", import.meta.url)),
     });
     const canvas = await openCanvas({ workspace: ws });
     opened.push(canvas);

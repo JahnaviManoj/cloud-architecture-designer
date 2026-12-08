@@ -26,8 +26,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const VIEWS = join(ROOT, "test", "fixtures", "views");
 const SENTINELS = [/HELM_ARCH_SENTINEL_9f2c41/, /SEVMTV9BUkNIX1NFTlRJTkVMXzlmMmM0MQ/];
 const PROD = { release: "checkout", profile: "prod" };
-const PROD_FILE = "docs/diagrams/checkout-prod.view.yaml";
-const STAGING_FILE = "docs/diagrams/checkout-staging.view.yaml";
+const PROD_FILE = "docs/diagrams/checkout.prod.view.yaml";
+const STAGING_FILE = "docs/diagrams/checkout.staging.view.yaml";
 const LR_HIDDEN = { groupBy: "namespace", direction: "LR", hiddenKinds: ["ConfigMap", "Secret"] };
 const DEFAULT = { groupBy: "namespace", direction: "TB", hiddenKinds: [] };
 
@@ -401,18 +401,18 @@ test("publish writes the image and the view file; again is unchanged", async () 
     assert.equal(pub.ok, true, pub.message);
     assert.equal(pub.viewPath, PROD_FILE);
     assert.equal(pub.viewFileStatus, "written");
-    assert.equal(sha256(read(ws, "docs/diagrams/checkout-prod.svg")), view.svgSha256);
+    assert.equal(sha256(read(ws, "docs/diagrams/checkout.prod.svg")), view.svgSha256);
     const expected = serializeViewFile({
         ...PROD, view: { groupBy: "namespace", direction: "LR", hiddenKinds: ["Secret"] },
         generator: { extension: h.instance.version, viz: h.instance.rendererCheck.vizVersion, graphviz: h.instance.jobs.graphvizVersion },
     });
     assert.ok(read(ws, PROD_FILE).equals(expected), "the serializer's fixed form of the current view");
 
-    const before = { view: stamp(ws, PROD_FILE), svg: read(ws, "docs/diagrams/checkout-prod.svg") };
+    const before = { view: stamp(ws, PROD_FILE), svg: read(ws, "docs/diagrams/checkout.prod.svg") };
     const again = await h.call("publish_diagram", { expectedRevision: 2 });
     assert.equal(again.viewFileStatus, "unchanged");
     assert.deepEqual(stamp(ws, PROD_FILE), before.view);
-    assert.ok(read(ws, "docs/diagrams/checkout-prod.svg").equals(before.svg));
+    assert.ok(read(ws, "docs/diagrams/checkout.prod.svg").equals(before.svg));
 
     // A custom target moves the image, not the view file.
     const custom = await h.call("publish_diagram", { expectedRevision: 2, target: "docs/diagrams/other/x.svg" });
@@ -426,13 +426,13 @@ test("publish writes the image and the view file; again is unchanged", async () 
 
 test("a failed image write writes no view file; a failed view write is reported", async () => {
     const ws = workspace();
-    mkdirSync(join(ws, "docs", "diagrams", "checkout-prod.svg"), { recursive: true });
+    mkdirSync(join(ws, "docs", "diagrams", "checkout.prod.svg"), { recursive: true });
     const h = await open(ws);
     await submit(h, "prod");
     assert.equal((await h.call("publish_diagram", { expectedRevision: 1 })).code, "WRITE_FAILED");
     assert.ok(!existsSync(join(ws, PROD_FILE)), "no view file without the image");
 
-    const docs = (body) => `# Docs\n\n<!-- cloud-architecture-designer:checkout-prod:start -->\n${body}\n<!-- cloud-architecture-designer:checkout-prod:end -->\n`;
+    const docs = (body) => `# Docs\n\n<!-- cloud-architecture-designer:checkout.prod:start -->\n${body}\n<!-- cloud-architecture-designer:checkout.prod:end -->\n`;
     const ws2 = workspace();
     put(ws2, "docs/architecture.md", docs("old"));
     const h2 = await open(ws2);
@@ -445,7 +445,7 @@ test("a failed image write writes no view file; a failed view write is reported"
     assert.equal(pub.viewFileStatus, "write_failed");
     assert.match(pub.viewFileMessage, /folder/);
     assert.equal(pub.docsStatus, "updated", "the docs update does not depend on the view file");
-    assert.equal(sha256(read(ws2, "docs/diagrams/checkout-prod.svg")), pub.svgSha256);
+    assert.equal(sha256(read(ws2, "docs/diagrams/checkout.prod.svg")), pub.svgSha256);
     const state = viewOf(h2);
     assert.equal(state.problem.action, "published");
     assert.equal(state.problem.code, "WRITE_FAILED");
@@ -477,7 +477,7 @@ test("save_view writes only the view file and rejects what it should", async () 
     assert.deepEqual([saved.ok, saved.viewFileStatus, saved.viewPath, saved.revision], [true, "written", PROD_FILE, 2]);
     assert.equal(h.instance.revision, 2);
     assert.equal(h.instance.svg, svg);
-    assert.deepEqual(readdirSync(join(ws, "docs", "diagrams")), ["checkout-prod.view.yaml"], "no image written");
+    assert.deepEqual(readdirSync(join(ws, "docs", "diagrams")), ["checkout.prod.view.yaml"], "no image written");
     assert.equal((await h.call("save_view", { expectedRevision: 2 })).viewFileStatus, "unchanged");
 
     // A failed submission blocks saving.
@@ -501,7 +501,7 @@ test("a published view comes back in a new canvas with the same image", async ()
     const res = await submit(two, "prod");
     assert.equal(res.viewSource, "file");
     assert.equal(res.revision, 1);
-    assert.equal(res.svgSha256, sha256(read(ws, "docs/diagrams/checkout-prod.svg")), "settings survive: identical image");
+    assert.equal(res.svgSha256, sha256(read(ws, "docs/diagrams/checkout.prod.svg")), "settings survive: identical image");
 });
 
 test("a kind hidden by the saved view stays hidden when the chart adds it", async () => {
@@ -571,7 +571,7 @@ test("generator records the running versions and is compared, never applied", as
 test("a docs/diagrams link that leaves the workspace is refused; no action takes a view path", async (t) => {
     const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "cloud-arch-vf-out-")));
     temps.push(outside);
-    writeFileSync(join(outside, "checkout-prod.view.yaml"), fixture("valid-lr-hidden"));
+    writeFileSync(join(outside, "checkout.prod.view.yaml"), fixture("valid-lr-hidden"));
     const ws = workspace();
     mkdirSync(join(ws, "docs"));
     try {
@@ -590,7 +590,7 @@ test("a docs/diagrams link that leaves the workspace is refused; no action takes
     mkdirSync(join(ws2, "docs"));
     symlinkSync(outside, join(ws2, "docs", "diagrams"), process.platform === "win32" ? "junction" : "dir");
     assert.equal((await h2.call("save_view", { expectedRevision: 1 })).code, "PATH_OUTSIDE_WORKSPACE");
-    assert.deepEqual(readdirSync(outside), ["checkout-prod.view.yaml"]);
+    assert.deepEqual(readdirSync(outside), ["checkout.prod.view.yaml"]);
 
     const schemas = Object.fromEntries(h.canvas.options.actions.map((a) => [a.name, a.inputSchema]));
     assert.deepEqual(Object.keys(schemas.save_view.properties), ["expectedRevision"]);
@@ -639,7 +639,7 @@ test("a docs page or view file that is a named pipe never stalls the extension",
     assert.ok(Date.now() - started < 1000, "the docs page was not waited on");
     assert.equal(pub.ok, true, pub.message);
     assert.equal(pub.docsStatus, "missing_or_ambiguous");
-    assert.equal(sha256(read(ws, "docs/diagrams/checkout-prod.svg")), pub.svgSha256);
+    assert.equal(sha256(read(ws, "docs/diagrams/checkout.prod.svg")), pub.svgSha256);
 
     // The view file is a FIFO at submission: refused at once.
     const ws2 = workspace();
@@ -724,7 +724,7 @@ test("concurrent saves and publishes leave one consistent pair", async () => {
             a.call("publish_diagram", { expectedRevision: 2 }), b.call("publish_diagram", { expectedRevision: 2 }),
         ]);
         assert.ok(pa.ok && pb.ok);
-        const svgView = byHash.get(sha256(read(shared, "docs/diagrams/checkout-prod.svg")));
+        const svgView = byHash.get(sha256(read(shared, "docs/diagrams/checkout.prod.svg")));
         assert.deepEqual(parseOnDisk(shared, PROD_FILE).view, svgView, `run ${run}: the SVG and the view file come from one instance`);
     }
 
@@ -745,7 +745,7 @@ test("concurrent saves and publishes leave one consistent pair", async () => {
 test("responses stay bounded, quote little and never leak the sentinel", async () => {
     const outputs = [];
     // Worst case: 50 hidden kinds of 63 characters, none in the graph, and 20 manifest diagnostics.
-    const ws = workspace({ "docs/diagrams/demo-test.view.yaml": fixture("max-hidden-kinds") });
+    const ws = workspace({ "docs/diagrams/demo.test.view.yaml": fixture("max-hidden-kinds") });
     const docs = Array.from({ length: 20 }, (_, i) => `apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: w${i}\n  namespace: shop\n`).join("---\n");
     put(ws, "big/manifests.yaml", docs);
     put(ws, "big/contract.json", JSON.stringify({
@@ -801,14 +801,31 @@ test("save_view is registered for the agent and allowed from the panel", () => {
 
 // --- Ownership and versions -----------------------------------------------------
 
+test("checkout-api/prod and checkout/api-prod get their own files", async () => {
+    const ws = workspace();
+    const a = await open(ws);
+    assert.equal((await a.call("submit_manifests", { contractPath: pairSubmission(ws, "checkout-api", "prod") })).ok, true);
+    assert.equal((await a.call("publish_diagram", { expectedRevision: 1 })).ok, true);
+    const b = await open(ws);
+    const res = await b.call("submit_manifests", { contractPath: pairSubmission(ws, "checkout", "api-prod") });
+    assert.ok(!res.diagnostics.some((d) => d.code === "VIEW_FILE_OWNER_MISMATCH"), JSON.stringify(res.diagnostics));
+    assert.equal((await b.call("publish_diagram", { expectedRevision: 1 })).ok, true);
+    assert.deepEqual(readdirSync(join(ws, "docs", "diagrams")).sort(),
+        ["checkout-api.prod.svg", "checkout-api.prod.view.yaml", "checkout.api-prod.svg", "checkout.api-prod.view.yaml"]);
+});
+
 test("a file owned by another release and profile is never loaded or overwritten, but the diagram is shown", async () => {
     const ws = workspace();
     const ab = await open(ws);
     await ab.call("submit_manifests", { contractPath: pairSubmission(ws, "a-b", "c") });
     await ab.call("set_view", { expectedRevision: 1, changes: { direction: "LR" } });
     assert.equal((await ab.call("publish_diagram", { expectedRevision: 2 })).viewFileStatus, "written");
-    const rel = "docs/diagrams/a-b-c.view.yaml";
-    const before = { view: stamp(ws, rel), svg: stamp(ws, "docs/diagrams/a-b-c.svg") };
+    // Its files copied under the names of release a, profile b-c (renamed by hand, for example).
+    const rel = "docs/diagrams/a.b-c.view.yaml";
+    const svgRel = "docs/diagrams/a.b-c.svg";
+    put(ws, rel, read(ws, "docs/diagrams/a-b.c.view.yaml"));
+    put(ws, svgRel, read(ws, "docs/diagrams/a-b.c.svg"));
+    const before = { view: stamp(ws, rel), svg: stamp(ws, svgRel) };
 
     const other = await open(ws);
     const res = await other.call("submit_manifests", { contractPath: pairSubmission(ws, "a", "b-c") });
@@ -822,7 +839,7 @@ test("a file owned by another release and profile is never loaded or overwritten
     // Publishing and saving stay refused, and nothing is written.
     assert.equal((await other.call("publish_diagram", { expectedRevision: 1, updateDocs: true })).code, "VIEW_FILE_OWNER_MISMATCH");
     assert.equal((await other.call("save_view", { expectedRevision: 1 })).code, "VIEW_FILE_OWNER_MISMATCH");
-    assert.deepEqual({ view: stamp(ws, rel), svg: stamp(ws, "docs/diagrams/a-b-c.svg") }, before);
+    assert.deepEqual({ view: stamp(ws, rel), svg: stamp(ws, svgRel) }, before);
     assert.ok(!existsSync(join(ws, "docs/architecture.md")), "the docs page was not created");
 
     // Created mid-session instead.
@@ -837,18 +854,16 @@ test("a file owned by another release and profile is never loaded or overwritten
     assert.equal(pub.ok, false);
     assert.equal(pub.code, "VIEW_FILE_OWNER_MISMATCH");
     assert.match(pub.message, /belongs to release a-b.*Nothing was published\.$/);
-    assert.ok(!existsSync(join(ws2, "docs/diagrams/a-b-c.svg")), "no image was written");
+    assert.ok(!existsSync(join(ws2, svgRel)), "no image was written");
     assert.deepEqual(stamp(ws2, rel), before2);
 
-    // A hand-written file without diagram loads for either pair and gains the block when saved.
-    for (const [release, profile] of [["a-b", "c"], ["a", "b-c"]]) {
-        const ws3 = workspace({ [rel]: "schemaVersion: 1\nview:\n  direction: LR\n" });
-        const h = await open(ws3);
-        const loaded = await h.call("submit_manifests", { contractPath: pairSubmission(ws3, release, profile) });
-        assert.equal(loaded.viewSource, "file");
-        assert.equal((await h.call("save_view", { expectedRevision: 1 })).viewFileStatus, "written");
-        assert.deepEqual(parseOnDisk(ws3, rel).diagram, { release, profile });
-    }
+    // A hand-written file without diagram loads and gains the block when saved.
+    const ws3 = workspace({ [rel]: "schemaVersion: 1\nview:\n  direction: LR\n" });
+    const h = await open(ws3);
+    const loaded = await h.call("submit_manifests", { contractPath: pairSubmission(ws3, "a", "b-c") });
+    assert.equal(loaded.viewSource, "file");
+    assert.equal((await h.call("save_view", { expectedRevision: 1 })).viewFileStatus, "written");
+    assert.deepEqual(parseOnDisk(ws3, rel).diagram, { release: "a", profile: "b-c" });
 
     assert.throws(() => parseViewFile(fixture("bad-diagram-block"), { path: PROD_FILE }),
         (err) => err.diagnostics[0].code === "VIEW_FILE_UNKNOWN_FIELD" && err.diagnostics[0].pointer === "/diagram/chart");
@@ -867,7 +882,7 @@ test("a file from a newer version is never overwritten", async () => {
     const pub = await h.call("publish_diagram", { expectedRevision: 1 });
     assert.equal(pub.ok, false);
     assert.equal(pub.code, "VIEW_FILE_SCHEMA_UNSUPPORTED");
-    assert.ok(!existsSync(join(ws, "docs/diagrams/checkout-prod.svg")), "no image was written");
+    assert.ok(!existsSync(join(ws, "docs/diagrams/checkout.prod.svg")), "no image was written");
     assert.deepEqual(stamp(ws, PROD_FILE), before);
 
     const fresh = await open(ws);
@@ -929,8 +944,11 @@ test("a publish that would replace another pair's image is refused before anythi
 
     const first = await a.call("publish_diagram", { expectedRevision: 1 });
     assert.equal(first.viewFileStatus, "written");
-    const svg = "docs/diagrams/a-b-c.svg";
-    const view = "docs/diagrams/a-b-c.view.yaml";
+    // A's files, copied under B's names (renamed by hand, for example).
+    const svg = "docs/diagrams/a.b-c.svg";
+    const view = "docs/diagrams/a.b-c.view.yaml";
+    put(ws, svg, read(ws, "docs/diagrams/a-b.c.svg"));
+    put(ws, view, read(ws, "docs/diagrams/a-b.c.view.yaml"));
     const before = { svg: stamp(ws, svg), view: stamp(ws, view) };
 
     const second = await b.call("publish_diagram", { expectedRevision: 1 });
@@ -949,22 +967,23 @@ test("a publish that would replace another pair's image is refused before anythi
 });
 
 test("an existing image is not replaced when no view file names its owner", async () => {
-    const svg = "docs/diagrams/a-b-c.svg";
-    const view = "docs/diagrams/a-b-c.view.yaml";
+    const svg = "docs/diagrams/a-b.c.svg";
+    const view = "docs/diagrams/a-b.c.view.yaml";
     for (const [label, ownerless] of [["view file missing", null], ["view file without diagram", "schemaVersion: 1\nview: {}\n"]]) {
         const ws = workspace();
         const a = await open(ws);
         await a.call("submit_manifests", { contractPath: pairSubmission(ws, "a", "b-c") });
         assert.equal((await a.call("publish_diagram", { expectedRevision: 1 })).ok, true, label);
+        // A's image copied under B's name (renamed by hand, for example).
+        put(ws, svg, read(ws, "docs/diagrams/a.b-c.svg"));
         if (ownerless) put(ws, view, ownerless);
-        else rmSync(join(ws, view));
         const before = stamp(ws, svg);
 
         const b = await open(ws);
         await b.call("submit_manifests", { contractPath: pairSubmission(ws, "a-b", "c") });
         const pub = await b.call("publish_diagram", { expectedRevision: 1 });
         assert.equal(pub.code, "VIEW_FILE_OWNER_MISMATCH", label);
-        assert.match(pub.message, /a-b-c\.svg already exists and no view file names its release and profile.*Nothing was published\.$/, label);
+        assert.match(pub.message, /a-b\.c\.svg already exists and no view file names its release and profile.*Nothing was published\.$/, label);
         const saved = await b.call("save_view", { expectedRevision: 1 });
         assert.equal(saved.code, "VIEW_FILE_OWNER_MISMATCH", label);
         assert.deepEqual(stamp(ws, svg), before, `${label}: the image is untouched`);
@@ -983,11 +1002,11 @@ test("an existing image whose view file names this release and profile is replac
     await second.call("set_view", { expectedRevision: 1, changes: { direction: "LR" } });
     const pub = await second.call("publish_diagram", { expectedRevision: 2 });
     assert.equal(pub.ok, true, pub.message);
-    assert.equal(sha256(read(ws, "docs/diagrams/checkout-prod.svg")), pub.svgSha256);
+    assert.equal(sha256(read(ws, "docs/diagrams/checkout.prod.svg")), pub.svgSha256);
 });
 
 test("this diagram's view file does not vouch for another existing image", async () => {
-    const other = "docs/diagrams/payments-prod.svg";
+    const other = "docs/diagrams/payments.prod.svg";
     const ws = workspace({ [other]: "<svg>payments</svg>" });
     const h = await open(ws);
     await submit(h, "prod");
@@ -1023,7 +1042,7 @@ test("two diagrams publishing to the same new file: the second is refused, not w
 });
 
 test("a protected view file also refuses a custom target and leaves the docs page alone", async () => {
-    const docs = "# Architecture\n\n<!-- cloud-architecture-designer:checkout-prod:start -->\nold\n<!-- cloud-architecture-designer:checkout-prod:end -->\n";
+    const docs = "# Architecture\n\n<!-- cloud-architecture-designer:checkout.prod:start -->\nold\n<!-- cloud-architecture-designer:checkout.prod:end -->\n";
     const ws = workspace({ "docs/architecture.md": docs });
     const h = await open(ws);
     await submit(h, "prod");
@@ -1047,7 +1066,7 @@ test("an oversized or unreadable view file is left alone", async (t) => {
     assert.match(saved.message, /It was left as it is\.$/);
     assert.equal((await h.call("publish_diagram", { expectedRevision: 1 })).code, "LIMIT_EXCEEDED");
     assert.deepEqual(stamp(ws, PROD_FILE), big);
-    assert.ok(!existsSync(join(ws, "docs/diagrams/checkout-prod.svg")));
+    assert.ok(!existsSync(join(ws, "docs/diagrams/checkout.prod.svg")));
 
     if (process.platform === "win32" || process.getuid?.() === 0) {
         t.diagnostic("the unreadable-file case needs POSIX permissions and a user other than root");
@@ -1099,7 +1118,7 @@ test("a newer version is recognized even where the strict parser fails", async (
         assert.equal((await h.call("save_view", { expectedRevision: 1 })).code, "VIEW_FILE_SCHEMA_UNSUPPORTED", label);
         assert.equal((await h.call("publish_diagram", { expectedRevision: 1 })).code, "VIEW_FILE_SCHEMA_UNSUPPORTED", label);
         assert.deepEqual(stamp(ws, PROD_FILE), before, label);
-        assert.ok(!existsSync(join(ws, "docs/diagrams/checkout-prod.svg")), label);
+        assert.ok(!existsSync(join(ws, "docs/diagrams/checkout.prod.svg")), label);
     }
 });
 

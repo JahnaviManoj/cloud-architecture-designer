@@ -15,8 +15,8 @@ The Cloud Architecture Designer canvas draws Kubernetes manifests as an inspecta
 2. In the copied folder, run `npm ci` once. It installs the two pinned dependencies (the renderer and the YAML parser) exactly as recorded in its `package-lock.json`. If you forget, the canvas still opens and shows a **Setup needed** box with the command to copy, `npm ci --prefix "<the extension folder>"`.
 3. If you want published diagrams in your docs, create `docs/architecture.md` with one marker pair per release and profile:
    ```markdown
-   <!-- cloud-architecture-designer:<release>-<profile>:start -->
-   <!-- cloud-architecture-designer:<release>-<profile>:end -->
+   <!-- cloud-architecture-designer:<release>.<profile>:start -->
+   <!-- cloud-architecture-designer:<release>.<profile>:end -->
    ```
    Also add `docs/diagrams/** -text` to `.gitattributes`, so published images and their view files keep their exact bytes and SHA-256.
 4. In VS Code, run **Developer: Reload Window**, open a new Copilot chat and ask it to open the **Cloud Architecture Designer** canvas.
@@ -39,7 +39,7 @@ The panel offers the same inspection, view, compare, save and publish controls. 
 
 ## Saved views
 
-Publishing writes two files that belong together: the image, `docs/diagrams/<release>-<profile>.svg`, and its view, `docs/diagrams/<release>-<profile>.view.yaml`. The view file records the grouping, the direction and the hidden kinds. Commit both.
+Publishing writes two files that belong together: the image, `docs/diagrams/<release>.<profile>.svg`, and its view, `docs/diagrams/<release>.<profile>.view.yaml`. The view file records the grouping, the direction and the hidden kinds. Commit both.
 
 - The next time that release and profile is shown in a new canvas, the saved view is applied automatically, before the diagram is first drawn.
 - Changing the view does not write the file. Only publishing and `save_view` (the panel's **Save view** button) do.
