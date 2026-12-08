@@ -1016,6 +1016,10 @@ test("this diagram's view file does not vouch for another existing image", async
     const pub = await h.call("publish_diagram", { expectedRevision: 1, target: other });
     assert.equal(pub.code, "VIEW_FILE_OWNER_MISMATCH");
     assert.deepEqual(stamp(ws, other), before, "the other diagram's image is untouched");
+    // Only once the user agreed: overwrite replaces it.
+    const replaced = await h.call("publish_diagram", { expectedRevision: 1, target: other, overwrite: true });
+    assert.equal(replaced.ok, true, replaced.message);
+    assert.equal(sha256(read(ws, other)), replaced.svgSha256);
 
     // A new file is fine, and so is publishing it again from the same render.
     const fresh = "docs/diagrams/checkout-copy.svg";
@@ -1048,7 +1052,7 @@ test("a protected view file also refuses a custom target and leaves the docs pag
     await submit(h, "prod");
     put(ws, PROD_FILE, fixture("wrong-owner"));
     const before = { view: stamp(ws, PROD_FILE), docs: stamp(ws, "docs/architecture.md") };
-    const res = await h.call("publish_diagram", { expectedRevision: 1, target: "docs/diagrams/custom/checkout.svg", updateDocs: true });
+    const res = await h.call("publish_diagram", { expectedRevision: 1, target: "docs/diagrams/custom/checkout.svg", updateDocs: true, overwrite: true });
     assert.equal(res.code, "VIEW_FILE_OWNER_MISMATCH");
     assert.ok(!existsSync(join(ws, "docs/diagrams/custom/checkout.svg")), "the custom target was not written");
     assert.deepEqual(stamp(ws, PROD_FILE), before.view);
