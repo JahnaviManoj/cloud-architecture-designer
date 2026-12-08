@@ -17,7 +17,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
-import { AGENT_INSTRUCTIONS_PATH } from "../.github/extensions/cloud-architecture-designer/lib/extension-dir.mjs";
 import { refreshPrompt } from "../.github/extensions/cloud-architecture-designer/lib/instance.mjs";
 import { MAX_SUBMIT_RESPONSE_BYTES, ParseJobs } from "../.github/extensions/cloud-architecture-designer/lib/ingest.mjs";
 import { WorkerJobs } from "../.github/extensions/cloud-architecture-designer/lib/worker-jobs.mjs";
@@ -174,16 +173,12 @@ test("submit_manifests, inspect_graph and set_view are registered with strict sc
     }
 });
 
-test("every description stays under the 2000 characters the host accepts, even with a long install path", () => {
-    // The descriptions name AGENT-INSTRUCTIONS.md by its full path, which depends on where the extension is
-    // installed. A VS Code 1.149 marketplace install on Windows gave a 277-character path, so sizes are checked
-    // as if it were 300 characters long.
+test("every description stays under the 2000 characters the host accepts", () => {
     const c = createCanvasOptions();
     canvases.push(c);
-    const worstCase = (text) => text.split(AGENT_INSTRUCTIONS_PATH).join("x".repeat(300)).length;
-    assert.ok(worstCase(c.options.description) < 2000, "canvas description");
+    assert.ok(c.options.description.length < 2000, "canvas description");
     for (const a of c.options.actions) {
-        assert.ok(worstCase(a.description) < 2000, `${a.name}: ${worstCase(a.description)} characters`);
+        assert.ok(a.description.length < 2000, `${a.name}: ${a.description.length} characters`);
         for (const [prop, schema] of Object.entries(a.inputSchema.properties)) {
             if (schema.description) assert.ok(schema.description.length < 500, `${a.name}.${prop}`);
         }

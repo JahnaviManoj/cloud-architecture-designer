@@ -1,7 +1,7 @@
 // The extension wherever it is installed, with or without its libraries.
 //   - copied outside this repository (as a plugin is installed), it starts even before `npm ci`,
 //     and the panel and submit_manifests give the install command for that folder
-//   - its action descriptions name the AGENT-INSTRUCTIONS.md next to it, which exists
+//   - its responses name the AGENT-INSTRUCTIONS.md next to it (workflowPath), which exists
 //   - after its libraries are installed, the same copy draws a diagram
 //   - installed versions that differ from the pinned ones give a warning, and the diagram is still drawn
 // Run with `npm test`. No Copilot host, Helm or network is required.
@@ -110,17 +110,14 @@ test("no install command is built for a folder path a shell could misread", () =
     assert.equal(check.folder, "/home/a$b/x");
 });
 
-test("the descriptions name the AGENT-INSTRUCTIONS.md of the copy they were loaded from", () => {
+test("responses name the AGENT-INSTRUCTIONS.md of the copy they were loaded from", () => {
     const ext = installedCopy();
     const out = probe(ext, workspace());
     const instructions = join(ext, "AGENT-INSTRUCTIONS.md");
     assert.ok(existsSync(instructions));
-    for (const d of out.descriptions.filter((text) => text.includes("AGENT-INSTRUCTIONS.md"))) {
-        assert.ok(d.includes(`"${instructions}"`), d.slice(-300));
-        assert.ok(!d.includes(".github/extensions/cloud-architecture-designer/AGENT-INSTRUCTIONS.md"), "no repository-relative path");
-    }
-    // The canvas, submit_manifests, get_change_request and report_interaction all point to it.
-    assert.equal(out.descriptions.filter((text) => text.includes(instructions)).length, 4);
+    assert.equal(out.submit.workflowPath, instructions);
+    // The descriptions are fixed text (extension.json): no install folder in them.
+    for (const d of out.descriptions) assert.ok(!d.includes(ext), d.slice(-200));
 });
 
 test("after its libraries are installed, the same copy draws the prod diagram", () => {

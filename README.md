@@ -302,6 +302,7 @@ npm run test:browser         # the panel tests in Chromium and WebKit
 ```text
 .github/extensions/cloud-architecture-designer/   the extension: copy this folder to install it
   extension.mjs          SDK entry point (the only file that imports the SDK)
+  extension.json         the canvas and its actions, read by Copilot before the extension starts
   INSTALL.md             installation steps for another repository
   AGENT-INSTRUCTIONS.md  the agent workflow (the only copy)
   lib/                   ingestion, graph, renderer, view, compare, publish, requests, server
