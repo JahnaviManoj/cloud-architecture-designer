@@ -1004,6 +1004,24 @@ test("this diagram's view file does not vouch for another existing image", async
     assert.equal((await h.call("publish_diagram", { expectedRevision: 1, target: fresh })).ok, true);
 });
 
+test("two diagrams publishing to the same new file: the second is refused, not written over the first", async () => {
+    const ws = workspace();
+    const target = "docs/diagrams/overview.svg";
+    const a = await open(ws);
+    const b = await open(ws);
+    await submit(a, "prod");
+    assert.equal((await b.call("submit_manifests", { contractPath: pairSubmission(ws, "payments", "prod") })).ok, true);
+    // A has checked (no file yet) and waits; meanwhile B publishes to the same file.
+    let bResult;
+    a.instance.hooks.beforeImageWrite = async () => {
+        bResult = await b.call("publish_diagram", { expectedRevision: 1, target });
+    };
+    const aResult = await a.call("publish_diagram", { expectedRevision: 1, target });
+    assert.equal(bResult.ok, true, bResult.message);
+    assert.equal(aResult.code, "VIEW_FILE_OWNER_MISMATCH");
+    assert.equal(sha256(read(ws, target)), bResult.svgSha256, "B's image is untouched");
+});
+
 test("a protected view file also refuses a custom target and leaves the docs page alone", async () => {
     const docs = "# Architecture\n\n<!-- cloud-architecture-designer:checkout-prod:start -->\nold\n<!-- cloud-architecture-designer:checkout-prod:end -->\n";
     const ws = workspace({ "docs/architecture.md": docs });

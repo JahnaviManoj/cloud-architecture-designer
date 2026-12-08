@@ -717,6 +717,12 @@ test("a removed relationship names its endpoints from the base snapshot", async 
     const edge = { id: "e1", type: "routes_to", from: ID.ing, to: ID.svc, evidence: [] };
     const { changes } = compareGraphs({ resources: [], edges: [edge] }, { resources: [], edges: [] });
     assert.deepEqual([changes[0].fromLabel, changes[0].label, changes[0].toLabel], [ID.ing, "routes to", ID.svc]);
+
+    // The same Service ports in another order are no change.
+    const http = { name: "http", protocol: "TCP", port: 80, targetPort: 8080 };
+    const https = { name: "https", protocol: "TCP", port: 443, targetPort: 8443 };
+    const svc = (ports) => ({ resources: [{ id: ID.svc, kind: "Service", name: "checkout", attributes: { ports } }], edges: [] });
+    assert.deepEqual(compareGraphs(svc([http, https]), svc([https, http])).changes, []);
 });
 
 // --- Report files ---------------------------------------------------------------------------------

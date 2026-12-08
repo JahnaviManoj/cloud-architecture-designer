@@ -671,6 +671,21 @@ test("fitResponse trims inline diagnostics to stay under 4 KiB", () => {
     assert.ok(out.diagnostics.length < 10);
     assert.equal(out.diagnosticsTruncated, true);
     assert.equal(out.diagnosticCount, 37);
+
+    // Without diagnostics, the longest kind names (63 characters) and a change request's summary
+    // still fit: the kind lists are cut, and their counts stay.
+    const kinds = (n, prefix) => Array.from({ length: n }, (_, i) => `${prefix}${i}`.padEnd(63, "x"));
+    const big = fitResponse({
+        ok: true, diagnostics: [], diagnosticCount: 0,
+        counts: { nodes: 40, edges: 0, byKind: Object.fromEntries(kinds(20, "K").map((k) => [k, 2])) },
+        view: { groupBy: "namespace", direction: "TB", hiddenKinds: kinds(20, "K") },
+        hiddenKindCount: 50, unmatchedHiddenKinds: kinds(10, "U"), unmatchedHiddenKindCount: 30,
+        association: { requestId: "r".repeat(40), role: "working_tree", comparison: { coverage: "c".repeat(300), inconclusive: [{ field: "values", note: "n".repeat(300) }] } },
+    });
+    assert.ok(Buffer.byteLength(JSON.stringify(big)) <= 4096);
+    assert.equal(Object.keys(big.counts.byKind).length + (big.counts.otherKinds ?? 0), 20);
+    assert.equal(big.hiddenKindCount, 50);
+    assert.equal(big.unmatchedHiddenKindCount, 30);
 });
 
 test("the sentinel never reaches responses, snapshots, panel state or process output", async () => {

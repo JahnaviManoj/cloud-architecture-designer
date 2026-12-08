@@ -295,6 +295,15 @@ test("no repository, or a repository without commits, gives 'unavailable' and no
     const req = (await h.state()).requests.find((r) => r.requestId === created.requestId);
     assert.equal(req.lifecycle.baseline.status, "unavailable");
     assert.equal(req.lifecycle.baseline.reason, "no_commit");
+
+    // A repository with commits that Git refuses to read is a Git failure, not "no commit yet".
+    const broken = gitWorkspace();
+    git(broken.ws, "config", "core.repositoryformatversion", "99");
+    const b = await open(broken.ws);
+    const sub = ok(await b.submit("r/prod/contract.json"));
+    const made = ok(await b.panel("create_request", { intent: "change", text: "x", renderId: sub.renderId, elementId: ID.svc }));
+    const failed = (await b.state()).requests.find((r) => r.requestId === made.requestId);
+    assert.equal(failed.lifecycle.baseline.reason, "git_failed");
 });
 
 test("without a captured commit, any baseline is accepted and labeled a chosen baseline, never the last commit", async () => {
