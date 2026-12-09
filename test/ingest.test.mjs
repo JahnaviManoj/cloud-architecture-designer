@@ -183,7 +183,7 @@ test("staging declares 1 replica; the broken-selector and missing-Secret variant
     assert.equal(dep.attributes.references[0].name, "checkout", "the dangling reference is kept for the graph to report");
 });
 
-test("the canvas makes Git ignore its folder and never replaces an existing .gitignore", async (t) => {
+test("the canvas makes Git ignore its folder, never replaces an existing .gitignore and never writes through a link", async (t) => {
     const ws = tempWorkspace();
     await openInstance(ws);
     const ignore = join(ws, ".cache", "cloud-architecture-designer", ".gitignore");
@@ -194,6 +194,14 @@ test("the canvas makes Git ignore its folder and never replaces an existing .git
     writeFileSync(join(own, ".cache", "cloud-architecture-designer", ".gitignore"), "mine\n");
     await openInstance(own);
     assert.equal(readFileSync(join(own, ".cache", "cloud-architecture-designer", ".gitignore"), "utf8"), "mine\n");
+
+    // Its folder is a link to another folder of the project: nothing is written there.
+    const linked = tempWorkspace();
+    mkdirSync(join(linked, "src"));
+    mkdirSync(join(linked, ".cache"));
+    symlinkSync(join(linked, "src"), join(linked, ".cache", "cloud-architecture-designer"), process.platform === "win32" ? "junction" : "dir");
+    await openInstance(linked);
+    assert.deepEqual(readdirSync(join(linked, "src")), []);
 
     // Git itself agrees, in a repository with no .gitignore of its own.
     if (spawnSync("git", ["init", "-q"], { cwd: ws }).status !== 0) {

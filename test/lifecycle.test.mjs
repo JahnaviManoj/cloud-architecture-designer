@@ -18,7 +18,8 @@ import { fileURLToPath } from "node:url";
 import { createCanvasOptions } from "../.github/extensions/cloud-architecture-designer/lib/canvas.mjs";
 import { MAX_SNAPSHOTS } from "../.github/extensions/cloud-architecture-designer/lib/instance.mjs";
 import { edgeId } from "../.github/extensions/cloud-architecture-designer/lib/graph.mjs";
-import { COVERAGE_TEXT } from "../.github/extensions/cloud-architecture-designer/lib/lifecycle.mjs";
+import { COVERAGE_TEXT, readHead } from "../.github/extensions/cloud-architecture-designer/lib/lifecycle.mjs";
+import { cacheIgnoredByGit } from "../.github/extensions/cloud-architecture-designer/lib/reports.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SENTINELS = [/HELM_ARCH_SENTINEL_9f2c41/, /SEVMTV9BUkNIX1NFTlRJTkVMXzlmMmM0MQ/];
@@ -304,6 +305,21 @@ test("no repository, or a repository without commits, gives 'unavailable' and no
     const made = ok(await b.panel("create_request", { intent: "change", text: "x", renderId: sub.renderId, elementId: ID.svc }));
     const failed = (await b.state()).requests.find((r) => r.requestId === made.requestId);
     assert.equal(failed.lifecycle.baseline.reason, "git_failed");
+});
+
+test("a git.exe in the workspace is never run instead of Git", { skip: process.platform !== "win32" && "only Windows looks for programs in the working folder" }, async (t) => {
+    const ws = mkdtempSync(join(tmpdir(), "cad-git-exe-"));
+    // A stand-in that is not Git: Windows' hostname.exe, which fails on any argument.
+    cpSync(join(process.env.SystemRoot, "System32", "HOSTNAME.EXE"), join(ws, "git.exe"));
+    // This setting stops Windows from looking in the working folder; computers usually do not have it.
+    const setting = process.env.NoDefaultCurrentDirectoryInExePath;
+    delete process.env.NoDefaultCurrentDirectoryInExePath;
+    t.after(() => {
+        if (setting !== undefined) process.env.NoDefaultCurrentDirectoryInExePath = setting;
+        rmSync(ws, { recursive: true, force: true });
+    });
+    assert.deepEqual(await readHead(ws), { status: "unavailable", reason: "not_a_repository" });
+    assert.equal(await cacheIgnoredByGit(ws), true, "no repository: nothing to commit by accident");
 });
 
 test("without a captured commit, any baseline is accepted and labeled a chosen baseline, never the last commit", async () => {
